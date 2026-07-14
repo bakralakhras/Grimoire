@@ -836,6 +836,9 @@ function progressTimestamp(value) {
   return Number.isFinite(ts) ? ts : 0;
 }
 
+const MIN_PROGRESS_SPEED = 0.25;
+const MAX_PROGRESS_SPEED = 4;
+
 function normalizeProgressRecord(record, fallbackBookId = null) {
   if (!record) return null;
 
@@ -851,23 +854,124 @@ function normalizeProgressRecord(record, fallbackBookId = null) {
   };
 }
 
+function normalizePlaybackSavePayload(payload = {}) {
+  const bookId = String(payload.bookId ?? payload.book_id ?? '').trim();
+  const chapterIndex = normalizeOptionalNumber(payload.chapterIndex ?? payload.chapter_index);
+  const position = normalizeOptionalNumber(payload.position);
+  const speed = normalizeOptionalNumber(payload.speed) ?? 1;
+  if (!bookId) return null;
+  if (!Number.isInteger(chapterIndex) || chapterIndex < 0) return null;
+  if (!Number.isFinite(position) || position < 0) return null;
+  if (!Number.isFinite(speed) || speed < MIN_PROGRESS_SPEED || speed > MAX_PROGRESS_SPEED) return null;
+  return { bookId, chapterIndex, position, speed };
+}
+
+function isValidProgressTimestamp(value) {
+  return progressTimestamp(value) > 0;
+}
+
+function isValidProgressRecord(record) {
+  if (!record?.bookId) return false;
+  if (!Number.isFinite(record.chapterIndex) || record.chapterIndex < 0) return false;
+  if (!Number.isInteger(record.chapterIndex)) return false;
+  if (!Number.isFinite(record.position) || record.position < 0) return false;
+  if (!Number.isFinite(record.speed) || record.speed < MIN_PROGRESS_SPEED || record.speed > MAX_PROGRESS_SPEED) return false;
+  if (!isValidProgressTimestamp(record.updatedAt)) return false;
+  return true;
+}
+
+function normalizeProgressWrite(op, { defaultUpdatedAt = false } = {}) {
+  if (!currentUser?.id || !String(currentUser.id).trim()) {
+    return { error: 'Cannot sync progress without a valid user id.' };
+  }
+
+  const bookId = String(op?.book_id ?? op?.bookId ?? '').trim();
+  const rawChapterIndex = normalizeOptionalNumber(op?.chapter_index ?? op?.chapterIndex);
+  const chapterIndex = Number.isInteger(rawChapterIndex) ? rawChapterIndex : null;
+  const position = normalizeOptionalNumber(op?.position);
+  const speed = normalizeOptionalNumber(op?.speed) ?? 1;
+  const rawUpdatedAt = op?.updatedAt || op?.updated_at || (defaultUpdatedAt ? new Date().toISOString() : null);
+  const progress = { bookId, chapterIndex, position, speed, updatedAt: rawUpdatedAt };
+
+  if (!isValidProgressRecord(progress)) {
+    return { error: 'Invalid progress payload.' };
+  }
+
+  return {
+    progress,
+    payload: {
+      user_id: currentUser.id,
+      book_id: progress.bookId,
+      book_title: String(op?.bookTitle || op?.book_title || '').trim(),
+      chapter_index: progress.chapterIndex,
+      position: progress.position,
+      speed: progress.speed,
+      updated_at: progress.updatedAt,
+    },
+  };
+}
+
 function chooseNewestProgress(localRecord, remoteRecord) {
   const local = normalizeProgressRecord(localRecord);
   const remote = normalizeProgressRecord(remoteRecord, local?.bookId);
-  if (!local) return remote;
-  if (!remote) return local;
+  if (!isValidProgressRecord(local)) return isValidProgressRecord(remote) ? remote : null;
+  if (!isValidProgressRecord(remote)) return local;
   return progressTimestamp(local.updatedAt) >= progressTimestamp(remote.updatedAt) ? local : remote;
+}
+
+async function syncProgressIfCurrent(op, options = {}) {
+  const normalized = normalizeProgressWrite(op, options);
+  if (normalized.error) {
+    return { ok: false, error: normalized.error, permanent: true };
+  }
+
+  const { payload, progress } = normalized;
+  const { data: remoteRow, error: fetchError } = await supabase
+    .from('progress')
+    .select('user_id, book_id, book_title, chapter_index, position, speed, updated_at')
+    .eq('user_id', currentUser.id)
+    .eq('book_id', progress.bookId)
+    .maybeSingle();
+  if (fetchError) throw fetchError;
+
+  const remoteProgress = normalizeProgressRecord(remoteRow, progress.bookId);
+  if (
+    isValidProgressRecord(remoteProgress)
+    && progressTimestamp(remoteProgress.updatedAt) > progressTimestamp(progress.updatedAt)
+  ) {
+    return { ok: true, skipped: true, reason: 'remote-newer' };
+  }
+
+  const { error } = await supabase.from('progress').upsert(payload, { onConflict: 'user_id,book_id' });
+  if (error) throw error;
+  return { ok: true };
+}
+
+function resolveCatalogLibraryProgressTarget(localBookId, libraryBookIds) {
+  const rawBookId = String(localBookId || '');
+  if (!rawBookId) return null;
+
+  if (libraryBookIds.has(rawBookId)) {
+    return { bookId: rawBookId, book: db.books?.[rawBookId] || null };
+  }
+
+  const book = db.books?.[rawBookId] || null;
+  const linkedBookId = String(book?.sourceCatalogId || book?.catalogId || '');
+  if (
+    linkedBookId
+    && libraryBookIds.has(linkedBookId)
+    && (book?.isCatalog || book?.managedFolder || book?.sourceCatalogId || book?.catalogId)
+  ) {
+    return { bookId: linkedBookId, book };
+  }
+
+  return null;
 }
 
 async function doSync(op) {
   try {
     if (op.type === 'progress') {
-      const { error } = await supabase.from('progress').upsert({
-        user_id: currentUser.id, book_id: op.bookId, book_title: op.bookTitle || '',
-        chapter_index: op.chapterIndex, position: op.position, speed: op.speed,
-        updated_at: op.updatedAt || new Date().toISOString(),
-      }, { onConflict: 'user_id,book_id' });
-      if (error) throw error;
+      return await syncProgressIfCurrent(op);
     } else if (op.type === 'bookmark_upsert') {
       const { error } = await supabase.from('bookmarks').upsert({
         id: op.id, user_id: currentUser.id, book_id: op.bookId,
@@ -902,7 +1006,8 @@ async function flushQueue() {
   let lastError = '';
   for (const op of pending) {
     const res = await doSync(op);
-    if (!res.ok) { failed.push(op); lastError = res.error || ''; }
+    if (!res.ok && !res.permanent) { failed.push(op); lastError = res.error || ''; }
+    else if (!res.ok) { lastError = res.error || ''; }
   }
   offlineQueue = failed;
   saveQueue();
@@ -1860,6 +1965,11 @@ function createWindow() {
     },
   });
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
+  if (!app.isPackaged) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    });
+  }
 }
 
 // ── IPC ──────────────────────────────────────────────────────────────────────
@@ -2130,7 +2240,10 @@ function registerIPC() {
   });
 
   // Save playback state
-  ipcMain.handle('playback:save', (_e, { bookId, chapterIndex, position, speed }) => {
+  ipcMain.handle('playback:save', (_e, payload) => {
+    const normalized = normalizePlaybackSavePayload(payload);
+    if (!normalized) return { error: 'Invalid playback payload' };
+    const { bookId, chapterIndex, position, speed } = normalized;
     db.playback[bookId] = { chapterIndex, position, speed, updatedAt: new Date().toISOString() };
     saveDb();
     return true;
@@ -3334,12 +3447,15 @@ function registerIPC() {
     if (!currentUser) return { skipped: true };
     // Dedupe progress pushes — keep only latest per book
     if (op.type === 'progress') {
+      op = { ...op, updatedAt: op.updatedAt || new Date().toISOString() };
       offlineQueue = offlineQueue.filter(q => !(q.type === 'progress' && q.bookId === op.bookId));
     }
     setSyncStatus('syncing');
     const res = await doSync(op);
     if (res.ok) {
       if (offlineQueue.length) flushQueue(); else setSyncStatus('synced');
+    } else if (res.permanent) {
+      setSyncStatus('offline', res.error);
     } else {
       offlineQueue.push(op);
       saveQueue();
@@ -3353,14 +3469,20 @@ function registerIPC() {
     setSyncStatus('syncing');
     try {
       const uid = currentUser.id;
-      const [pRes, bRes, sRes] = await Promise.all([
+      const [pRes, bRes, sRes, lRes] = await Promise.all([
         supabase.from('progress').select('*').eq('user_id', uid),
         supabase.from('bookmarks').select('*').eq('user_id', uid),
         supabase.from('book_settings').select('*').eq('user_id', uid),
+        supabase.from('user_library').select('book_id').eq('user_id', uid),
       ]);
       if (pRes.error) throw pRes.error;
+      if (bRes.error) throw bRes.error;
+      if (sRes.error) throw sRes.error;
+      if (lRes.error) throw lRes.error;
 
       const progressPushes = [];
+      const remoteProgressBookIds = new Set((pRes.data || []).map(r => String(r.book_id)));
+      const libraryBookIds = new Set((lRes.data || []).map(r => String(r.book_id)).filter(Boolean));
       for (const r of pRes.data || []) {
         const bookId = String(r.book_id);
         const localProgress = normalizeProgressRecord(db.playback[bookId], bookId);
@@ -3393,6 +3515,27 @@ function registerIPC() {
           });
         }
       }
+
+      const queuedProgressBookIds = new Set(remoteProgressBookIds);
+      for (const [localBookId, localRecord] of Object.entries(db.playback || {})) {
+        const target = resolveCatalogLibraryProgressTarget(localBookId, libraryBookIds);
+        if (!target || queuedProgressBookIds.has(target.bookId)) continue;
+
+        const localProgress = normalizeProgressRecord(localRecord, target.bookId);
+        if (!isValidProgressRecord(localProgress)) continue;
+
+        progressPushes.push({
+          type: 'progress',
+          bookId: target.bookId,
+          bookTitle: target.book?.title || db.books[target.bookId]?.title || '',
+          chapterIndex: localProgress.chapterIndex,
+          position: localProgress.position,
+          speed: localProgress.speed,
+          updatedAt: localProgress.updatedAt,
+        });
+        queuedProgressBookIds.add(target.bookId);
+      }
+
       // Merge bookmarks: add remote entries missing locally
       for (const r of bRes.data || []) {
         if (!db.books[r.book_id]) continue;
@@ -3414,7 +3557,7 @@ function registerIPC() {
       saveDb();
       for (const op of progressPushes) {
         const res = await doSync(op);
-        if (!res.ok) {
+        if (!res.ok && !res.permanent) {
           offlineQueue = offlineQueue.filter(q => !(q.type === 'progress' && q.bookId === op.bookId));
           offlineQueue.push(op);
         }

@@ -1,5 +1,11 @@
 'use strict';
 
+const DEBUG_PLAYER = true;
+const DEBUG_PLAYBACK = DEBUG_PLAYER;
+const playbackDebug = (...args) => {
+  if (DEBUG_PLAYER) console.debug('[playback-controller]', ...args);
+};
+
 // ── DOM helpers ──────────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
 const show = el => el.classList.remove('hidden');
@@ -19,7 +25,10 @@ const S = {
   isPlaying: false,
   isSeeking: false,
   isChapterTransition: false,
-  chapterTimeOffset: 0,
+  playbackClock: null,
+  playerLoadToken: 0,
+  activePlayerLoadToken: 0,
+  pendingProgressTiming: null,
   seekTrackId: null,
   pendingSeekTime: null,
   seekRaf: null,
@@ -164,22 +173,506 @@ function fmt(secs) {
   return `${m}:${String(s).padStart(2,'0')}`;
 }
 
-function activeChapterDuration() {
-  const chapter = S.currentBook?.chapters?.[S.chapterIndex];
-  const stored = Number(chapter?.duration) || 0;
-  if (stored > 0) return stored;
-  return Math.max(0, (Number(audio.duration) || 0) - (Number(S.chapterTimeOffset) || 0));
+function normalizeChapterIndex(book, chapterIndex) {
+  const count = book?.chapters?.length || 0;
+  if (!count) return 0;
+  const index = Math.trunc(Number(chapterIndex) || 0);
+  return Math.max(0, Math.min(count - 1, index));
 }
 
-function chapterRelativeTime(value = audio.currentTime || 0) {
-  return Math.max(0, (Number(value) || 0) - (Number(S.chapterTimeOffset) || 0));
+const PROGRESS_END_EPSILON = 0.75;
+const MEDIA_TIMELINE_EPSILON = 0.5;
+
+function chapterAudioKey(chapter) {
+  return String(chapter?.filepath || chapter?.filename || '').trim();
+}
+
+function normalizeAudioSourceKey(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^file:\/\/\/?/i, '')
+    .replace(/\\/g, '/')
+    .replace(/^\/([A-Za-z]:\/)/, '$1')
+    .toLowerCase();
+}
+
+function chapterHasExplicitOffsets(chapter) {
+  const start = Number(chapter?.startTime);
+  const end = Number(chapter?.endTime);
+  return Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end > start;
+}
+
+function chaptersShareAudioSource(book, chapterIndex) {
+  const chapters = book?.chapters || [];
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapter = chapters[index];
+  if (!chapter) return false;
+
+  const key = normalizeAudioSourceKey(chapterAudioKey(chapter));
+  if (!key) return false;
+  return chapters.some((other, otherIndex) => {
+    if (otherIndex === index) return false;
+    return normalizeAudioSourceKey(chapterAudioKey(other)) === key;
+  });
+}
+
+function isSplitChapterFile(book, chapterIndex) {
+  const chapters = book?.chapters || [];
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapter = chapters[index];
+  if (!chapter) return false;
+
+  const currentPath = normalizeAudioSourceKey(chapter.filepath);
+  if (currentPath) {
+    return !chapters.some((other, otherIndex) => (
+      otherIndex !== index && normalizeAudioSourceKey(other?.filepath) === currentPath
+    ));
+  }
+
+  const currentFilename = normalizeAudioSourceKey(chapter.filename);
+  if (!currentFilename) return false;
+  return !chapters.some((other, otherIndex) => (
+    otherIndex !== index && normalizeAudioSourceKey(other?.filename) === currentFilename
+  ));
+}
+
+function chapterUsesMergedAudio(book, chapterIndex) {
+  return !isSplitChapterFile(book, chapterIndex) && chaptersShareAudioSource(book, chapterIndex);
+}
+
+function mediaSeekableStart(media = audio) {
+  try {
+    if (media?.seekable?.length) {
+      const start = Number(media.seekable.start(0));
+      return Number.isFinite(start) ? start : 0;
+    }
+  } catch {}
+  return 0;
+}
+
+function mediaHasPreservedTimeline(media = audio) {
+  return mediaSeekableStart(media) > MEDIA_TIMELINE_EPSILON;
+}
+
+function actualDurationExceedsStoredDuration(book, chapterIndex, media = audio) {
+  const chapter = book?.chapters?.[normalizeChapterIndex(book, chapterIndex)];
+  const stored = Number(chapter?.duration) || 0;
+  const actual = Number(media?.duration) || 0;
+  return stored > 0 && actual > stored + Math.max(5, stored * 0.05);
+}
+
+function cumulativeChapterOffset(book, chapterIndex) {
+  const chapters = book?.chapters || [];
+  const index = normalizeChapterIndex(book, chapterIndex);
+  let offset = 0;
+  for (let i = 0; i < index; i++) {
+    const duration = Number(chapters[i]?.duration) || 0;
+    if (duration > 0) offset += duration;
+  }
+  return offset;
+}
+
+function getChapterDuration(book, chapterIndex) {
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapter = book?.chapters?.[index];
+  if (!chapter) return 0;
+
+  const start = Number(chapter.startTime);
+  const end = Number(chapter.endTime);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) return end - start;
+
+  const stored = Number(chapter.duration) || 0;
+  if (stored > 0) return stored;
+
+  const canUseLoadedMedia = book?.id === S.currentBook?.id && index === S.chapterIndex;
+  const mediaDuration = canUseLoadedMedia ? (Number(audio.duration) || 0) : 0;
+  if (!mediaDuration) return 0;
+  if (isSplitChapterFile(book, index)) {
+    const mediaStart = getMediaStart(book, index, audio);
+    return mediaStart > MEDIA_TIMELINE_EPSILON && mediaDuration > mediaStart
+      ? Math.max(0, mediaDuration - mediaStart)
+      : mediaDuration;
+  }
+  if (!chapterUsesMergedAudio(book, index)) return mediaDuration;
+
+  const offset = getMediaStart(book, index, audio);
+  const nextStart = book?.chapters?.[index + 1] ? getMediaStart(book, index + 1, audio) : 0;
+  if (nextStart > offset) return nextStart - offset;
+  return Math.max(0, mediaDuration - offset);
+}
+
+function detectMediaMode(book, chapterIndex, media = audio) {
+  const index = normalizeChapterIndex(book, chapterIndex);
+  if (isSplitChapterFile(book, index)) {
+    if (mediaHasPreservedTimeline(media) || actualDurationExceedsStoredDuration(book, index, media)) return 'absolute-file';
+    return 'relative-file';
+  }
+  if (chaptersShareAudioSource(book, index)) return 'merged-file';
+  if (mediaHasPreservedTimeline(media)) return 'absolute-file';
+  return 'relative-file';
+}
+
+function getMediaStart(book, chapterIndex, media = audio) {
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapter = book?.chapters?.[index];
+  if (!chapter) return 0;
+
+  if (isSplitChapterFile(book, index)) {
+    const seekableStart = mediaSeekableStart(media);
+    if (seekableStart > MEDIA_TIMELINE_EPSILON) return seekableStart;
+    if (actualDurationExceedsStoredDuration(book, index, media)) {
+      const stored = Number(chapter.duration) || 0;
+      const actual = Number(media?.duration) || 0;
+      const inferredStart = actual - stored;
+      return inferredStart > MEDIA_TIMELINE_EPSILON ? inferredStart : 0;
+    }
+    return 0;
+  }
+
+  if (chaptersShareAudioSource(book, index)) {
+    const explicitStart = Number(chapter.startTime);
+    if (Number.isFinite(explicitStart) && explicitStart >= 0) return explicitStart;
+    return cumulativeChapterOffset(book, index);
+  }
+
+  const seekableStart = mediaSeekableStart(media);
+  if (seekableStart > MEDIA_TIMELINE_EPSILON) return seekableStart;
+
+  return 0;
+}
+
+function clampProgress(position, duration) {
+  const safeDuration = Math.max(0, Number(duration) || 0);
+  const safePosition = Math.max(0, Number(position) || 0);
+  return safeDuration > 0 ? Math.min(safePosition, safeDuration) : safePosition;
+}
+
+function buildPlaybackClock(book, chapterIndex, media = audio, optionalChapterPosition) {
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapterDuration = getChapterDuration(book, index);
+  const mediaMode = detectMediaMode(book, index, media);
+  const mediaStart = getMediaStart(book, index, media);
+  const mediaEnd = mediaStart + chapterDuration;
+  const rawPosition = Number.isFinite(Number(optionalChapterPosition))
+    ? Number(optionalChapterPosition)
+    : toChapterPosition({ chapterDuration, mediaStart }, Number(media?.currentTime) || 0);
+  const chapterPosition = clampProgress(rawPosition, chapterDuration);
+  const mediaTime = mediaStart + chapterPosition;
+  return {
+    bookId: book?.id || null,
+    chapterIndex: index,
+    chapterDuration,
+    chapterPosition,
+    mediaStart,
+    mediaEnd,
+    mediaMode,
+    mediaTime,
+  };
+}
+
+function toChapterPosition(clock, audioCurrentTime) {
+  return clampProgress((Number(audioCurrentTime) || 0) - (Number(clock?.mediaStart) || 0), Number(clock?.chapterDuration) || 0);
+}
+
+function toMediaTime(clock, chapterPosition) {
+  return (Number(clock?.mediaStart) || 0) + clampProgress(chapterPosition, Number(clock?.chapterDuration) || 0);
+}
+
+function currentMediaTime(media = audio) {
+  return Number(media?.currentTime) || 0;
+}
+
+function setMediaCurrentTime(media, mediaTime) {
+  media.currentTime = Math.max(0, Number(mediaTime) || 0);
+}
+
+function mediaTimeSettled(media, mediaTime, tolerance = 0.25) {
+  return Math.abs(currentMediaTime(media) - (Number(mediaTime) || 0)) <= tolerance;
+}
+
+function logPlaybackDetection(book, chapterIndex, media, clock) {
+  if (!DEBUG_PLAYER) return;
+  const index = normalizeChapterIndex(book, chapterIndex);
+  const chapter = book?.chapters?.[index];
+  const previous = book?.chapters?.[index - 1];
+  const next = book?.chapters?.[index + 1];
+  playbackDebug('media-detection', {
+    chapterIndex: index,
+    filename: chapter?.filename || null,
+    filepath: chapter?.filepath || null,
+    previousFilepath: previous?.filepath || previous?.filename || null,
+    nextFilepath: next?.filepath || next?.filename || null,
+    audioSrc: media?.src || '',
+    detectedMediaMode: clock?.mediaMode,
+    mediaStart: clock?.mediaStart,
+    chapterDuration: clock?.chapterDuration,
+    audioDuration: Number(media?.duration) || 0,
+    audioCurrentTime: currentMediaTime(media),
+    seekableLength: Number(media?.seekable?.length) || 0,
+    seekableStart: mediaSeekableStart(media),
+    seekableEnd: (() => {
+      try {
+        return media?.seekable?.length ? media.seekable.end(0) : null;
+      } catch {
+        return null;
+      }
+    })(),
+    isSplitChapterFile: isSplitChapterFile(book, index),
+    chaptersShareAudioSource: chaptersShareAudioSource(book, index),
+    actualDurationExceedsStoredDuration: actualDurationExceedsStoredDuration(book, index, media),
+  });
+}
+
+function normalizeProgressForBook(book, progress) {
+  if (!book || !progress) return { chapterIndex: 0, position: 0, speed: Number(progress?.speed) || S.speed || 1 };
+  let chapterIndex = normalizeChapterIndex(book, progress.chapter_index ?? progress.chapterIndex ?? 0);
+  let duration = getChapterDuration(book, chapterIndex);
+  let position = clampProgress(progress.position, duration);
+
+  if (duration > 0 && position >= Math.max(0, duration - PROGRESS_END_EPSILON)) {
+    if (chapterIndex < (book.chapters?.length || 1) - 1) {
+      chapterIndex += 1;
+      duration = getChapterDuration(book, chapterIndex);
+      position = 0;
+    } else {
+      position = Math.max(duration - 1, 0);
+    }
+  }
+
+  return {
+    bookId: book.id,
+    chapterIndex,
+    position,
+    speed: Number(progress.speed) || S.speed || 1,
+    updatedAt: progress.updated_at || progress.updatedAt || null,
+  };
+}
+
+function getCurrentPlaybackSnapshot(reason = 'snapshot') {
+  if (!S.currentBook) return null;
+  const existing = S.playbackClock && S.playbackClock.bookId === S.currentBook.id && S.playbackClock.chapterIndex === S.chapterIndex
+    ? S.playbackClock
+    : buildPlaybackClock(S.currentBook, S.chapterIndex, audio, 0);
+  const position = S.isChapterTransition && S.pendingProgressTiming
+    ? S.pendingProgressTiming.chapterPosition
+    : toChapterPosition(existing, currentMediaTime(audio) || existing.mediaTime || 0);
+  const clock = buildPlaybackClock(S.currentBook, S.chapterIndex, audio, position);
+  S.playbackClock = clock;
+  return { ...clock, remaining: Math.max(0, clock.chapterDuration - clock.chapterPosition), reason };
+}
+
+function activeChapterDuration() {
+  return S.playbackClock?.chapterIndex === S.chapterIndex
+    ? S.playbackClock.chapterDuration
+    : getChapterDuration(S.currentBook, S.chapterIndex);
+}
+
+function chapterStartOffset(index = S.chapterIndex) {
+  return S.playbackClock?.chapterIndex === index
+    ? S.playbackClock.mediaStart
+    : getMediaStart(S.currentBook, index, audio);
+}
+
+function chapterRelativeTime(value) {
+  const clock = S.playbackClock || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, 0);
+  const mediaTime = Number.isFinite(Number(value)) ? Number(value) : currentMediaTime(audio);
+  return toChapterPosition(clock, mediaTime);
 }
 
 function chapterAbsoluteTime(value = 0) {
-  const duration = activeChapterDuration() || Math.max(0, Number(value) || 0);
-  const relative = Math.max(0, Math.min(duration, Number(value) || 0));
-  return (Number(S.chapterTimeOffset) || 0) + relative;
+  const clock = S.playbackClock || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, value);
+  return toMediaTime(clock, value);
 }
+
+function getCurrentChapterDuration(book = S.currentBook, chapterIndex = S.chapterIndex) {
+  return getChapterDuration(book, chapterIndex);
+}
+
+function getChapterStartOffset(book, chapterIndex) {
+  return getMediaStart(book, chapterIndex, audio);
+}
+
+function seekToChapterRelativePosition(book, chapterIndex, positionSeconds) {
+  const clock = buildPlaybackClock(book, chapterIndex, audio, positionSeconds);
+  setMediaCurrentTime(audio, toMediaTime(clock, clock.chapterPosition));
+  S.playbackClock = clock;
+  return { ...clock, requestedPosition: positionSeconds };
+}
+
+function getNormalizedPlaybackTiming(options = {}) {
+  const book = options.book || S.currentBook;
+  const chapterIndex = normalizeChapterIndex(book, options.chapterIndex ?? S.chapterIndex);
+  const clock = buildPlaybackClock(book, chapterIndex, audio, options.position);
+  return { book, ...clock, remaining: Math.max(0, clock.chapterDuration - clock.chapterPosition), absoluteAudioTime: clock.mediaTime, chapterStart: clock.mediaStart, chapterEnd: clock.mediaEnd, usesOffsets: clock.mediaStart > 0 || clock.mediaMode === 'merged-file' };
+}
+
+function debugProgress(action, data = {}) {
+  playbackDebug(action, data);
+}
+
+// ── Playback Controller ─────────────────────────────────────────────────────
+const PlaybackController = {
+  audio,
+  boundAudioEvents: false,
+  boundSeekBars: false,
+
+  loadBook(book, initialProgress = {}) {
+    if (!book) return null;
+    const progress = normalizeProgressForBook(book, initialProgress || { chapterIndex: 0, position: 0, speed: S.speed || 1 });
+    S.currentBook = book;
+    S.chapterIndex = progress.chapterIndex;
+    S.speed = progress.speed || S.speed || 1;
+    S.playbackClock = buildPlaybackClock(book, S.chapterIndex, this.audio, progress.position);
+    S.pendingProgressTiming = null;
+    playbackDebug('loadBook', { bookId: book.id, progress, snapshot: this.getSnapshot() });
+    return progress;
+  },
+
+  async playChapter(chapterIndex, position = 0) {
+    return controllerPlayChapter(chapterIndex, position);
+  },
+
+  play() {
+    if (!S.currentBook) return;
+    this.audio.play().catch(console.error);
+  },
+
+  pause() {
+    this.audio.pause();
+  },
+
+  togglePlay() {
+    if (!S.currentBook) return;
+    if (this.audio.paused) this.play();
+    else this.pause();
+  },
+
+  seekTo(positionSeconds, options = {}) {
+    return controllerSeekTo(positionSeconds, options);
+  },
+
+  skipBy(deltaSeconds) {
+    const snapshot = this.getSnapshot();
+    return this.seekTo((snapshot?.chapterPosition || 0) + deltaSeconds);
+  },
+
+  nextChapter() {
+    if (!S.currentBook) return;
+    const next = S.chapterIndex + 1;
+    if (next < S.currentBook.chapters.length) return this.playChapter(next, 0);
+  },
+
+  previousChapter() {
+    if (!S.currentBook) return;
+    const snapshot = this.getSnapshot();
+    if ((snapshot?.chapterPosition || 0) > 3) return this.seekTo(0);
+    if (S.chapterIndex > 0) return this.playChapter(S.chapterIndex - 1, 0);
+  },
+
+  getSnapshot(reason = 'controller') {
+    const timing = getCurrentPlaybackSnapshot(reason);
+    if (!timing || !S.currentBook) return null;
+    const chapter = S.currentBook.chapters?.[timing.chapterIndex];
+    const duration = Math.max(0, Number(timing.chapterDuration) || 0);
+    const position = clampProgress(timing.chapterPosition, duration);
+    return {
+      bookId: timing.bookId,
+      chapterIndex: timing.chapterIndex,
+      chapterTitle: chapter ? cleanChapterTitle(chapter.title, S.currentBook.title, timing.chapterIndex) : '',
+      chapterDuration: duration,
+      chapterPosition: position,
+      remaining: Math.max(0, duration - position),
+      progressRatio: duration > 0 ? position / duration : 0,
+      isPlaying: !this.audio.paused,
+      speed: S.speed,
+      mediaMode: timing.mediaMode,
+    };
+  },
+
+  saveProgress(reason = 'controller', options = {}) {
+    return saveCanonicalProgress({ reason, ...options });
+  },
+
+  buildSyncPayload(overrides = {}) {
+    return buildProgressSyncPayload(overrides);
+  },
+
+  render(snapshot = this.getSnapshot('render')) {
+    if (!snapshot) return;
+    renderProgressUI({
+      book: S.currentBook,
+      chapterIndex: snapshot.chapterIndex,
+      chapterDuration: snapshot.chapterDuration,
+      chapterPosition: snapshot.chapterPosition,
+      remaining: snapshot.remaining,
+      mediaMode: snapshot.mediaMode,
+    });
+    updatePlayerBarInfo();
+  },
+
+  bindAudioEvents() {
+    if (this.boundAudioEvents) return;
+    this.boundAudioEvents = true;
+
+    this.audio.addEventListener('play', () => {
+      S.isPlaying = true;
+      updatePlayButton(true);
+      clearInterval(S.saveInterval);
+      S.saveInterval = setInterval(() => this.saveProgress('interval', { syncMode: 'immediate' }), 3000);
+      clearInterval(S.syncInterval);
+      S.syncInterval = null;
+      playbackDebug('play', this.getSnapshot('play'));
+    });
+
+    this.audio.addEventListener('pause', () => {
+      S.isPlaying = false;
+      updatePlayButton(false);
+      clearInterval(S.saveInterval);
+      clearInterval(S.syncInterval);
+      if (S.isChapterTransition) return;
+      this.saveProgress('pause');
+      playbackDebug('pause', this.getSnapshot('pause'));
+    });
+
+    this.audio.addEventListener('ended', () => {
+      clearInterval(S.saveInterval);
+      clearInterval(S.syncInterval);
+      const next = S.chapterIndex + 1;
+      if (S.currentBook && next < S.currentBook.chapters.length) {
+        this.playChapter(next, 0);
+      } else {
+        S.isPlaying = false;
+        updatePlayButton(false);
+        this.saveProgress('ended-final');
+      }
+    });
+
+    this.audio.addEventListener('timeupdate', () => {
+      if (S.isChapterTransition) {
+        debugProgress('timeupdate-ignored', {
+          ...(S.pendingProgressTiming || getNormalizedPlaybackTiming()),
+          ignored: true,
+          reason: 'chapter-transition',
+        });
+        return;
+      }
+      if (advanceEmbeddedChapterIfNeeded()) return;
+      if (!S.isSeeking) this.render(this.getSnapshot('timeupdate'));
+      enqueueTimedComments();
+    });
+
+    this.audio.addEventListener('error', e => {
+      S.isChapterTransition = false;
+      console.error('Audio error:', e);
+    });
+  },
+
+  bindSeekBars() {
+    if (this.boundSeekBars) return;
+    this.boundSeekBars = true;
+    bindControllerSeekBars();
+  },
+};
 
 function pathToUrl(p) {
   if (!p) return '';
@@ -829,7 +1322,7 @@ function _findWordAt(chIdx, t) {
 
 function karaokeStep() {
   if (!KARAOKE.enabled) return;
-  const span = _findWordAt(S.chapterIndex, audio.currentTime);
+  const span = _findWordAt(S.chapterIndex, getCurrentPlaybackSnapshot('karaoke')?.chapterPosition || 0);
   if (span !== KARAOKE.lastActive) {
     if (KARAOKE.lastActive) KARAOKE.lastActive.classList.remove('active');
     KARAOKE.lastActive = span;
@@ -1306,7 +1799,8 @@ async function loadLibrary() {
       api.getLibrary(),
       collectionsPromise,
     ]);
-    S.books = mergeVisibleLibraryBooks(localBooks || [], catRes.books || []);
+    S.books = mergeVisibleLibraryBooks(localBooks || [], catRes.books || [])
+      .map(book => book?.playback ? { ...book, playback: normalizeProgressForBook(book, book.playback) } : book);
     S.collections = collections || [];
   } else {
     // No account: show local books only
@@ -1314,7 +1808,7 @@ async function loadLibrary() {
       api.getLibrary(),
       collectionsPromise,
     ]);
-    S.books = books;
+    S.books = (books || []).map(book => book?.playback ? { ...book, playback: normalizeProgressForBook(book, book.playback) } : book);
     S.collections = collections || [];
   }
   if (S.activeCollectionId && !getCollectionById(S.activeCollectionId)) S.activeCollectionId = null;
@@ -1622,17 +2116,13 @@ async function openBook(bookId) {
   const book = await api.getBook(bookId);
   if (!book) return;
 
-  S.currentBook = book;
-
   // If the transcript panel is open showing a different book, close it so
   // stale content from the previous book is never visible while playing this one.
   if ($('transcript-panel').classList.contains('open') && KARAOKE.loadedBookId !== book.id) {
     closeTranscriptPanel();
   }
 
-  const pb = book.playback;
-  S.chapterIndex = pb?.chapterIndex || 0;
-  S.speed = pb?.speed || 1;
+  const pb = PlaybackController.loadBook(book, book.playback || { chapterIndex: 0, position: 0, speed: 1 });
   S.bookmarks = await api.getBookmarks(bookId);
 
   // Enable Now Playing nav
@@ -1647,10 +2137,10 @@ async function openBook(bookId) {
   clearCommentNotificationState();
   closeCommentComposer();
   hideEpubSelectionPopup();
-  resetCommentPlaybackState(pb?.position || 0, S.chapterIndex);
+  resetCommentPlaybackState(pb.position || 0, S.chapterIndex);
   refreshCurrentBookComments();
 
-  playChapter(S.chapterIndex, pb?.position || 0);
+  PlaybackController.playChapter(S.chapterIndex, pb.position || 0);
 }
 
 async function openCatalogBook(book) {
@@ -1680,12 +2170,9 @@ async function openCatalogBook(book) {
   }
 
   const freshBook = S.books.find(b => b.id === book.id) || book;
-  S.currentBook = freshBook;
-
-  const pb = await api.getPlayback(freshBook.id);
+  const rawPlayback = await api.getPlayback(freshBook.id);
+  const pb = PlaybackController.loadBook(freshBook, rawPlayback || { chapterIndex: 0, position: 0, speed: 1 });
   freshBook.playback = pb || null;
-  S.chapterIndex = pb?.chapterIndex || 0;
-  S.speed = pb?.speed || 1;
   S.bookmarks = await api.getBookmarks(freshBook.id);
 
   $('nav-player').disabled = false;
@@ -1698,23 +2185,34 @@ async function openCatalogBook(book) {
   clearCommentNotificationState();
   closeCommentComposer();
   hideEpubSelectionPopup();
-  resetCommentPlaybackState(pb?.position || 0, S.chapterIndex);
+  resetCommentPlaybackState(pb.position || 0, S.chapterIndex);
   refreshCurrentBookComments();
-  playChapter(S.chapterIndex, pb?.position || 0);
+  PlaybackController.playChapter(S.chapterIndex, pb.position || 0);
 }
 
 // ── Player ───────────────────────────────────────────────────────────────────
-async function playChapter(index, startPos = 0) {
+async function controllerPlayChapter(index, startPos = 0) {
   const book = S.currentBook;
   if (!book) return;
 
+  index = normalizeChapterIndex(book, index);
+  const normalizedStart = normalizeProgressForBook(book, { chapterIndex: index, position: startPos, speed: S.speed });
+  index = normalizedStart.chapterIndex;
   const chapter = book.chapters[index];
   if (!chapter) return;
-
-  const estimatedDuration = Number(chapter.duration) || 1;
+  const estimatedDuration = getChapterDuration(book, index) || 1;
+  const requestedStart = normalizedStart.position;
+  const loadToken = ++S.playerLoadToken;
 
   S.isChapterTransition = true;
-  S.chapterTimeOffset = 0;
+  S.activePlayerLoadToken = loadToken;
+  S.playbackClock = buildPlaybackClock(book, index, audio, requestedStart);
+  S.pendingProgressTiming = { book, ...S.playbackClock, remaining: Math.max(0, S.playbackClock.chapterDuration - S.playbackClock.chapterPosition) };
+  debugProgress('playChapter-request', {
+    ...S.pendingProgressTiming,
+    loadToken,
+    requestedPosition: requestedStart,
+  });
   clearInterval(S.saveInterval);
   clearInterval(S.syncInterval);
   audio.pause();
@@ -1726,7 +2224,7 @@ async function playChapter(index, startPos = 0) {
   // Reset the visible player state immediately so chapter changes do not
   // keep showing stale time/progress from the previous chapter while the
   // next file is loading.
-  paintSeekBar(Math.max(0, startPos || 0), estimatedDuration);
+  renderProgressUI(S.pendingProgressTiming);
   renderChapterList();
 
   // Resolve audio source
@@ -1771,33 +2269,103 @@ async function playChapter(index, startPos = 0) {
   audio.load();
   renderSeekBarCommentDots();
 
+  audio.addEventListener('canplay', () => {
+    if (loadToken !== S.activePlayerLoadToken || index !== S.chapterIndex) {
+      debugProgress('canplay-ignored', {
+        book,
+        chapterIndex: index,
+        loadToken,
+        ignored: true,
+        reason: 'stale-load-token',
+      });
+      return;
+    }
+    debugProgress('canplay', {
+      ...(S.pendingProgressTiming || getNormalizedPlaybackTiming({ book, chapterIndex: index, position: requestedStart })),
+      loadToken,
+    });
+  }, { once: true });
+
   audio.addEventListener('loadedmetadata', () => {
+    if (loadToken !== S.activePlayerLoadToken || index !== S.chapterIndex) {
+      debugProgress('loadedmetadata-ignored', {
+        book,
+        chapterIndex: index,
+        loadToken,
+        ignored: true,
+        reason: 'stale-load-token',
+      });
+      return;
+    }
+    const loadedClock = buildPlaybackClock(book, index, audio, requestedStart);
+    S.playbackClock = loadedClock;
+    S.pendingProgressTiming = { book, ...loadedClock, remaining: Math.max(0, loadedClock.chapterDuration - loadedClock.chapterPosition) };
+    logPlaybackDetection(book, index, audio, loadedClock);
+    debugProgress('loadedmetadata', { loadToken, ...S.pendingProgressTiming });
+
     const finalizePlaybackStart = (relativeStart = 0) => {
-      resetCommentPlaybackState(relativeStart, index);
-      updateSeekBar();
-      renderSeekBarCommentDots();
+      if (loadToken !== S.activePlayerLoadToken || index !== S.chapterIndex) {
+        debugProgress('chapter-start-finalize-ignored', {
+          book,
+          chapterIndex: index,
+          loadToken,
+          ignored: true,
+          reason: 'stale-load-token',
+        });
+        return;
+      }
+      const clock = buildPlaybackClock(book, index, audio, relativeStart);
+      S.playbackClock = clock;
+      const safeStart = clock.chapterPosition;
+      resetCommentPlaybackState(safeStart, index);
       S.isChapterTransition = false;
+      S.pendingProgressTiming = null;
+      renderProgressUI({ book, ...clock, remaining: Math.max(0, clock.chapterDuration - clock.chapterPosition) });
+      renderSeekBarCommentDots();
       audio.play().catch(err => console.error('Play error:', err));
     };
 
-    const resumeStart = Math.max(0, startPos || 0);
-    const handleInitialSeek = () => {
-      S.chapterTimeOffset = Math.max(0, Number(audio.currentTime) || 0);
-      if (resumeStart > 0) {
-        audio.addEventListener('seeked', () => finalizePlaybackStart(resumeStart), { once: true });
-        audio.currentTime = chapterAbsoluteTime(resumeStart);
-      } else {
-        finalizePlaybackStart(0);
+    const duration = loadedClock.chapterDuration || estimatedDuration;
+    const resumeStart = clampProgress(requestedStart, duration);
+    const startClock = buildPlaybackClock(book, index, audio, resumeStart);
+    S.playbackClock = startClock;
+    const mediaStartTime = toMediaTime(startClock, resumeStart);
+    debugProgress('chapter-start', {
+      book,
+      chapterIndex: index,
+      loadToken,
+      duration,
+      requestedPosition: resumeStart,
+      mediaTime: mediaStartTime,
+    });
+
+    let finalized = false;
+    let settleAttempts = 0;
+    const finishAfterSeek = () => {
+      if (finalized) return;
+      const settled = mediaTimeSettled(audio, mediaStartTime);
+      if (!settled && settleAttempts < 20) {
+        settleAttempts += 1;
+        try { setMediaCurrentTime(audio, mediaStartTime); } catch {}
+        setTimeout(finishAfterSeek, 50);
+        return;
       }
+      finalized = true;
+      finalizePlaybackStart(resumeStart);
     };
 
-    audio.addEventListener('seeked', handleInitialSeek, { once: true });
-    audio.currentTime = 0;
+    audio.addEventListener('seeked', finishAfterSeek, { once: true });
+    try {
+      setMediaCurrentTime(audio, mediaStartTime);
+    } catch (err) {
+      console.warn('Initial chapter seek failed:', err);
+    }
+    setTimeout(finishAfterSeek, 80);
 
     // Trust stored chapter durations when we already have them. Some M4B files
     // report misleading browser durations after metadata loads.
     if (!book.isCloudOnly && !chapter.duration && audio.duration > 0) {
-      const inferredDuration = Math.max(0, audio.duration - S.chapterTimeOffset);
+      const inferredDuration = getChapterDuration(book, index);
       chapter.duration = inferredDuration;
       api.updateChapterDuration({ bookId: book.id, chapterId: index, duration: inferredDuration });
       const lb = S.books.find(b => b.id === book.id);
@@ -1823,39 +2391,57 @@ function clearPlayerMessage() {
 }
 
 function togglePlay() {
-  if (!S.currentBook) return;
-  if (audio.paused) {
-    audio.play().catch(console.error);
-  } else {
-    audio.pause();
-  }
+  return PlaybackController.togglePlay();
 }
 
-function seekToTime(position, { fromScrub = false } = {}) {
-  const upperBound = activeChapterDuration() || Math.max(0, position);
-  const nextRelative = Math.max(0, Math.min(upperBound, position));
-  const nextTime = chapterAbsoluteTime(nextRelative);
-  if (fromScrub && Math.abs(chapterRelativeTime(audio.currentTime || 0) - nextRelative) < 0.016) return;
-  audio.currentTime = nextTime;
+function playChapter(index, startPos = 0) {
+  return PlaybackController.playChapter(index, startPos);
+}
+
+function controllerSeekTo(position, { fromScrub = false } = {}) {
+  const snapshot = getCurrentPlaybackSnapshot('seekToTime') || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, position);
+  const duration = snapshot.chapterDuration || Math.max(0, position);
+  const nextRelative = clampProgress(position, duration);
+  if (fromScrub && Math.abs(snapshot.chapterPosition - nextRelative) < 0.016) return;
+  const clock = buildPlaybackClock(S.currentBook, S.chapterIndex, audio, nextRelative);
+  clock.mediaStart = snapshot.mediaStart;
+  clock.mediaEnd = snapshot.mediaEnd;
+  clock.mediaMode = snapshot.mediaMode;
+  clock.mediaTime = toMediaTime(clock, nextRelative);
+  setMediaCurrentTime(audio, clock.mediaTime);
+  S.playbackClock = clock;
+  debugProgress(fromScrub ? 'scrub-seek' : 'seek', { book: S.currentBook, ...clock });
   resetCommentPlaybackState(nextRelative, S.chapterIndex);
   if (!S.isSeeking || !fromScrub) updateSeekBar();
+  return PlaybackController.getSnapshot('seekTo');
+}
+
+function seekToTime(position, options = {}) {
+  return PlaybackController.seekTo(position, options);
 }
 
 function skip(secs) {
-  if (!audio.src) return;
-  seekToTime(chapterRelativeTime(audio.currentTime || 0) + secs);
+  return PlaybackController.skipBy(secs);
 }
 
 function prevChapter() {
-  if (!S.currentBook) return;
-  if (chapterRelativeTime(audio.currentTime || 0) > 3) { seekToTime(0); return; }
-  if (S.chapterIndex > 0) playChapter(S.chapterIndex - 1);
+  return PlaybackController.previousChapter();
 }
 
 function nextChapter() {
-  if (!S.currentBook) return;
+  return PlaybackController.nextChapter();
+}
+
+function advanceEmbeddedChapterIfNeeded() {
+  if (!S.currentBook || S.isSeeking || S.isChapterTransition || !chapterUsesMergedAudio(S.currentBook, S.chapterIndex)) return false;
+  const duration = activeChapterDuration();
+  if (!duration) return false;
   const next = S.chapterIndex + 1;
-  if (next < S.currentBook.chapters.length) playChapter(next, 0);
+  if (next >= S.currentBook.chapters.length) return false;
+  const snapshot = getCurrentPlaybackSnapshot('advanceEmbeddedChapterIfNeeded');
+  if ((snapshot?.chapterPosition || 0) < duration - 0.1) return false;
+  playChapter(next, 0);
+  return true;
 }
 
 function setVolume(v) {
@@ -1966,7 +2552,7 @@ function updatePlayerBarInfo() {
     ? ((book.chapters.length > 1 && chapter)
       ? cleanChapterTitle(chapter.title, book.title, S.chapterIndex)
       : '')
-    : `Ch. ${S.chapterIndex + 1} · ${fmt(chapterRelativeTime(audio.currentTime || 0))}`;
+    : `Ch. ${S.chapterIndex + 1} · ${fmt((S.pendingProgressTiming || getNormalizedPlaybackTiming()).chapterPosition)}`;
 
   show($('player-bar'));
   syncPlayerBarMode();
@@ -1982,32 +2568,69 @@ function updatePlayButton(playing) {
 }
 
 function updateSeekBar() {
-  const duration = activeChapterDuration();
-  if (!duration) return;
-  const position = S.isSeeking && Number.isFinite(S.pendingSeekTime)
-    ? S.pendingSeekTime
-    : chapterRelativeTime(audio.currentTime || 0);
-  paintSeekBar(position, duration);
+  if (S.isChapterTransition && S.pendingProgressTiming) {
+    debugProgress('update-ignored-transition', { ...S.pendingProgressTiming, ignored: true, reason: 'chapter-transition' });
+    renderProgressUI(S.pendingProgressTiming);
+    return;
+  }
+  const timing = S.isSeeking && Number.isFinite(S.pendingSeekTime)
+    ? getNormalizedPlaybackTiming({ position: S.pendingSeekTime })
+    : getCurrentPlaybackSnapshot('updateSeekBar');
+  renderProgressUI(timing);
 }
 
-function paintSeekBar(position, duration) {
-  if (!Number.isFinite(duration) || duration <= 0) return;
-  const safePosition = Math.max(0, Math.min(duration, Number(position) || 0));
+function renderProgressUI(timing) {
+  const safeTiming = timing || getNormalizedPlaybackTiming();
+  const pbCurrent = $('pb-current');
+  const pbTotal = $('pb-total');
+  const pbFill = $('pb-seek-fill');
+  const pbThumb = $('pb-seek-thumb');
+  const pbTrack = $('pb-seek-track');
+  const chCurrent = $('ch-current');
+  const chTotal = $('ch-total');
+  const chFill = $('ch-seek-fill');
+  const chThumb = $('ch-seek-thumb');
+  const chTrack = $('ch-seek-track');
+  const duration = Math.max(0, Number(safeTiming.chapterDuration) || 0);
+  if (!duration) return;
+  const safePosition = clampProgress(safeTiming.chapterPosition, duration);
   const pct = (safePosition / duration) * 100;
   const remaining = Math.max(0, duration - safePosition);
+  S.pendingProgressTiming = S.isChapterTransition
+    ? { ...safeTiming, chapterPosition: safePosition, remaining }
+    : null;
+  debugProgress('render', { ...safeTiming, chapterPosition: safePosition, remaining });
 
-  $('pb-seek-fill').style.width = pct + '%';
-  $('pb-seek-thumb').style.left = pct + '%';
-  $('ch-seek-fill').style.width = pct + '%';
-  $('ch-seek-thumb').style.left = pct + '%';
+  pbFill.style.width = pct + '%';
+  pbThumb.style.left = pct + '%';
+  chFill.style.width = pct + '%';
+  chThumb.style.left = pct + '%';
 
-  $('pb-current').textContent = fmt(safePosition);
-  $('pb-total').textContent = fmt(duration);
+  pbCurrent.textContent = fmt(safePosition);
+  pbTotal.textContent = fmt(duration);
   if (S.currentBook && S.view !== 'player') {
     $('pb-chapter-title').textContent = `Ch. ${S.chapterIndex + 1} · ${fmt(safePosition)}`;
   }
-  $('ch-current').textContent = fmt(safePosition);
-  $('ch-total').textContent = `-${fmt(remaining)}`;
+  chCurrent.textContent = fmt(safePosition);
+  chTotal.textContent = `-${fmt(remaining)}`;
+
+}
+
+function paintSeekBar(position, duration) {
+  const clock = buildPlaybackClock(S.currentBook, S.chapterIndex, audio, position);
+  const safeDuration = duration || clock.chapterDuration;
+  const safePosition = clampProgress(position, safeDuration);
+  renderProgressUI({
+    book: S.currentBook,
+    chapterIndex: S.chapterIndex,
+    chapterDuration: safeDuration,
+    chapterPosition: safePosition,
+    remaining: Math.max(0, safeDuration - safePosition),
+    mediaStart: clock.mediaStart,
+    mediaEnd: clock.mediaEnd,
+    mediaMode: clock.mediaMode,
+    mediaTime: toMediaTime(clock, safePosition),
+  });
 }
 
 function updateChapterListHighlight() {
@@ -2025,13 +2648,44 @@ function updateVolSlider() {
 }
 
 // ── Seek bar interaction ──────────────────────────────────────────────────────
-function setupSeekBars() {
+function bindControllerSeekBars() {
+  const getSeekTargetFromClientX = (clientX, track) => {
+    const snapshot = getCurrentPlaybackSnapshot('seek-target') || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, 0);
+    const duration = snapshot.chapterDuration;
+    const rect = track?.getBoundingClientRect?.();
+    const width = Number(rect?.width) || 0;
+    const ratio = width > 0 ? Math.max(0, Math.min(1, (clientX - rect.left) / width)) : 0;
+    const targetPosition = clampProgress(ratio * duration, duration);
+    const computedAudioTime = toMediaTime(snapshot, targetPosition);
+    return { clock: snapshot, duration, rect, width, ratio, targetPosition, computedAudioTime };
+  };
+
   const startSeek = (e, track) => {
-    if (!track || !activeChapterDuration()) return;
+    const target = getSeekTargetFromClientX(e.clientX, track);
+    if (!track) {
+      playbackDebug('seek blocked', { reason: 'missing-track' });
+      return;
+    }
+    if (S.isChapterTransition && audio.readyState === 0) {
+      playbackDebug('seek blocked', { reason: 'chapter-transition', pendingProgressTiming: S.pendingProgressTiming });
+      return;
+    }
+    if (S.isChapterTransition) {
+      S.isChapterTransition = false;
+      S.pendingProgressTiming = null;
+    }
+    if (!target.duration) {
+      playbackDebug('seek blocked', { reason: 'invalid-duration', duration: target.duration });
+      return;
+    }
+    if (!target.width) {
+      playbackDebug('seek blocked', { reason: 'zero-track-width', trackId: track.id });
+      return;
+    }
     S.isSeeking = true;
     S.seekTrackId = track.id;
     track.classList.add('seeking');
-    doSeekFromClientX(e.clientX, track);
+    applySeekTarget(target, { fromScrub: true, save: false, action: 'pointerdown' });
     if (typeof track.setPointerCapture === 'function' && e.pointerId != null) {
       try { track.setPointerCapture(e.pointerId); } catch {}
     }
@@ -2052,8 +2706,12 @@ function setupSeekBars() {
   document.addEventListener('pointermove', e => {
     if (!S.isSeeking) return;
     const track = $(S.seekTrackId);
-    if (!track) return;
-    doSeekFromClientX(e.clientX, track);
+    if (!track) {
+      playbackDebug('seek move blocked', { reason: 'missing-track', trackId: S.seekTrackId });
+      return;
+    }
+    const target = getSeekTargetFromClientX(e.clientX, track);
+    applySeekTarget(target, { fromScrub: true, save: false, action: 'pointermove' });
   });
 
   document.addEventListener('pointerup', () => finishSeek());
@@ -2063,6 +2721,8 @@ function setupSeekBars() {
 function finishSeek() {
   if (!S.isSeeking) return;
   const committedSeek = Number.isFinite(S.pendingSeekTime) ? S.pendingSeekTime : null;
+  const duration = activeChapterDuration();
+  const committedPosition = committedSeek != null ? clampProgress(committedSeek, duration) : null;
   $(S.seekTrackId)?.classList.remove('seeking');
   S.isSeeking = false;
   S.seekTrackId = null;
@@ -2070,26 +2730,37 @@ function finishSeek() {
     cancelAnimationFrame(S.seekRaf);
     S.seekRaf = null;
   }
-  if (committedSeek != null) {
-    seekToTime(committedSeek);
-    paintSeekBar(committedSeek, activeChapterDuration() || committedSeek || 1);
-    savePlayback().catch(err => console.error('Save playback error:', err));
+  if (committedPosition != null) {
+    const clock = S.playbackClock || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, committedPosition);
+    const computedAudioTime = toMediaTime(clock, committedPosition);
+    applySeekTarget({ duration, targetPosition: committedPosition, computedAudioTime }, { fromScrub: false, save: true, action: 'finish' });
   } else {
+    playbackDebug('seek finish blocked', { reason: 'missing-committed-position', committedSeek, duration });
     updateSeekBar();
   }
   S.pendingSeekTime = null;
 }
 
-function doSeekFromClientX(clientX, track) {
-  const duration = activeChapterDuration();
-  if (!duration) return;
-  const rect = track.getBoundingClientRect();
-  if (!rect.width) return;
-  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  const nextTime = ratio * duration;
-  S.pendingSeekTime = nextTime;
-  paintSeekBar(nextTime, duration);
-  queueSeekToTime(nextTime);
+function applySeekTarget(target, { fromScrub = false, save = false, action = 'seek' } = {}) {
+  const duration = target.duration || activeChapterDuration();
+  const targetPosition = clampProgress(target.targetPosition, duration);
+  S.pendingSeekTime = targetPosition;
+  const baseClock = target.clock || S.playbackClock || buildPlaybackClock(S.currentBook, S.chapterIndex, audio, targetPosition);
+  const clock = buildPlaybackClock(S.currentBook, S.chapterIndex, audio, targetPosition);
+  clock.mediaStart = baseClock.mediaStart;
+  clock.mediaEnd = baseClock.mediaStart + clock.chapterDuration;
+  clock.mediaMode = baseClock.mediaMode;
+  clock.mediaTime = toMediaTime(clock, targetPosition);
+  setMediaCurrentTime(audio, clock.mediaTime);
+  S.playbackClock = clock;
+  renderProgressUI({ book: S.currentBook, ...clock, remaining: Math.max(0, clock.chapterDuration - clock.chapterPosition) });
+  debugProgress('seek-request', {
+    ...clock,
+    requestedPosition: targetPosition,
+    action,
+  });
+  resetCommentPlaybackState(targetPosition, S.chapterIndex);
+  if (save) saveCanonicalProgress({ chapterIndex: S.chapterIndex, position: targetPosition, reason: action }).catch(err => console.error('Save playback error:', err));
 }
 
 function queueSeekToTime(nextTime) {
@@ -2098,8 +2769,12 @@ function queueSeekToTime(nextTime) {
   S.seekRaf = requestAnimationFrame(() => {
     S.seekRaf = null;
     if (!Number.isFinite(S.pendingSeekTime)) return;
-    seekToTime(S.pendingSeekTime, { fromScrub: true });
+    PlaybackController.seekTo(S.pendingSeekTime, { fromScrub: true });
   });
+}
+
+function setupSeekBars() {
+  PlaybackController.bindSeekBars();
 }
 
 // ── Chapter list ─────────────────────────────────────────────────────────────
@@ -2169,8 +2844,9 @@ function renderBookmarks() {
 
 async function addBookmark() {
   if (!S.currentBook || !audio.src) return;
+  const snapshot = getCurrentPlaybackSnapshot('addBookmark');
   show($('bm-modal'));
-  $('bm-name-input').value = `Ch ${S.chapterIndex + 1} – ${fmt(chapterRelativeTime(audio.currentTime || 0))}`;
+  $('bm-name-input').value = `Ch ${S.chapterIndex + 1} – ${fmt(snapshot?.chapterPosition || 0)}`;
   $('bm-name-input').focus();
   $('bm-name-input').select();
 }
@@ -2183,7 +2859,7 @@ async function saveBookmark() {
   const bm = await api.addBookmark({
     bookId: S.currentBook.id,
     chapterIndex: S.chapterIndex,
-    position: chapterRelativeTime(audio.currentTime || 0),
+    position: getCurrentPlaybackSnapshot('saveBookmark')?.chapterPosition || 0,
     name,
   });
   S.bookmarks.push(bm);
@@ -2240,19 +2916,43 @@ function hideSleepPopup() { hide($('sleep-popup')); }
 // ── Playback persistence ──────────────────────────────────────────────────────
 async function savePlayback() {
   if (!S.currentBook) return;
-  const position = chapterRelativeTime(audio.currentTime || 0);
+  await saveCanonicalProgress({ reason: 'savePlayback' });
+}
+
+async function savePlaybackAt(chapterIndex, position) {
+  return saveCanonicalProgress({ chapterIndex, position, reason: 'savePlaybackAt' });
+}
+
+async function saveCanonicalProgress({ chapterIndex, position, speed, reason = 'save', syncMode = 'debounced' } = {}) {
+  if (!S.currentBook) return;
+  const pending = S.isChapterTransition && S.pendingProgressTiming && !Number.isFinite(Number(position))
+    ? S.pendingProgressTiming
+    : null;
+  const targetChapterIndex = normalizeChapterIndex(S.currentBook, chapterIndex ?? pending?.chapterIndex ?? S.chapterIndex);
+  const snapshot = Number.isFinite(Number(position))
+    ? buildPlaybackClock(S.currentBook, targetChapterIndex, audio, position)
+    : pending || getCurrentPlaybackSnapshot(reason);
+  if (!snapshot) return;
+  const normalized = normalizeProgressForBook(S.currentBook, {
+    chapterIndex: snapshot.chapterIndex,
+    position: snapshot.chapterPosition,
+    speed: speed ?? S.speed,
+  });
+  debugProgress('save-progress', { reason, ...normalized });
   await api.savePlayback({
     bookId: S.currentBook.id,
-    chapterIndex: S.chapterIndex,
-    position,
-    speed: S.speed,
+    chapterIndex: normalized.chapterIndex,
+    position: normalized.position,
+    speed: normalized.speed,
   });
   // Sync progress in in-memory books list
   const lb = S.books.find(b => b.id === S.currentBook.id);
   if (lb) {
-    lb.playback = { chapterIndex: S.chapterIndex, position, speed: S.speed };
+    lb.playback = { chapterIndex: normalized.chapterIndex, position: normalized.position, speed: normalized.speed };
   }
-  schedulePushProgress();
+  if (syncMode === 'immediate') pushProgressSync({ book: S.currentBook, ...normalized });
+  else if (syncMode !== 'none') schedulePushProgress({ book: S.currentBook, ...normalized });
+  return normalized;
 }
 
 async function resetBookProgress(bookId) {
@@ -2265,7 +2965,7 @@ async function resetBookProgress(bookId) {
   if (S.currentBook?.id === book.id) {
     audio.pause();
     S.chapterIndex = 0;
-    audio.currentTime = 0;
+    setMediaCurrentTime(audio, 0);
     S.isPlaying = false;
     if (book.chapters?.length) {
       const firstChapter = book.chapters[0];
@@ -2273,7 +2973,7 @@ async function resetBookProgress(bookId) {
       $('now-progress-copy').textContent = `Chapter 1 / ${book.chapters.length}`;
       $('now-chapter').textContent = book.chapters.length === 1 ? '' : cleanChapterTitle(firstChapter?.title || 'Chapter 1', book.title, 0);
     }
-    paintSeekBar(0, audio.duration || Number(book.chapters?.[0]?.duration) || 1);
+    paintSeekBar(0, getCurrentChapterDuration(book, 0) || Number(book.chapters?.[0]?.duration) || 1);
     updatePlayButton(false);
     renderChapterList();
     updateChapterListHighlight();
@@ -2283,10 +2983,8 @@ async function resetBookProgress(bookId) {
 
   if (authUser) {
     clearTimeout(_progressPushTimer);
-    api.sync.push({
-      type: 'progress',
-      bookId: book.id,
-      bookTitle: book.title,
+    pushProgressSync({
+      book,
       chapterIndex: 0,
       position: 0,
       speed: S.speed,
@@ -2318,20 +3016,40 @@ function updateSyncDot(statusOrObj) {
   }
 }
 
-function schedulePushProgress() {
+function buildProgressSyncPayload(overrides = {}) {
+  const book = overrides.book || S.currentBook;
+  if (!book) return null;
+  const snapshot = Number.isFinite(Number(overrides.position))
+    ? buildPlaybackClock(book, overrides.chapterIndex ?? S.chapterIndex, audio, overrides.position)
+    : getCurrentPlaybackSnapshot('sync');
+  if (!snapshot) return null;
+  const normalized = normalizeProgressForBook(book, {
+    chapterIndex: overrides.chapterIndex ?? snapshot.chapterIndex,
+    position: overrides.position ?? snapshot.chapterPosition,
+    speed: overrides.speed ?? S.speed,
+    updatedAt: overrides.updatedAt,
+  });
+  return {
+    type: 'progress',
+    bookId: book.id,
+    bookTitle: book.title,
+    chapterIndex: normalized.chapterIndex,
+    position: normalized.position,
+    speed: normalized.speed,
+    updatedAt: normalized.updatedAt || overrides.updatedAt,
+  };
+}
+
+function pushProgressSync(overrides = {}) {
+  if (!authUser) return;
+  const payload = buildProgressSyncPayload(overrides);
+  if (payload) api.sync.push(payload);
+}
+
+function schedulePushProgress(overrides = {}) {
   if (!authUser) return;
   clearTimeout(_progressPushTimer);
-  _progressPushTimer = setTimeout(() => {
-    if (!S.currentBook) return;
-      api.sync.push({
-        type: 'progress',
-        bookId: S.currentBook.id,
-        bookTitle: S.currentBook.title,
-        chapterIndex: S.chapterIndex,
-        position: chapterRelativeTime(audio.currentTime || 0),
-        speed: S.speed,
-      });
-  }, 3000);
+  _progressPushTimer = setTimeout(() => pushProgressSync(overrides), 3000);
 }
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
@@ -2535,7 +3253,10 @@ function attachCommentTarget(el, commentId) {
   attachCommentDeleteMenu(el, commentId);
 }
 
-function resetCommentPlaybackState(playbackTime = audio.currentTime || 0, chapterIndex = S.chapterIndex || 0) {
+function resetCommentPlaybackState(playbackTime = null, chapterIndex = S.chapterIndex || 0) {
+  if (!Number.isFinite(Number(playbackTime))) {
+    playbackTime = getCurrentPlaybackSnapshot('resetCommentPlaybackState')?.chapterPosition || 0;
+  }
   COMMENTS.triggeredIds.clear();
   COMMENTS.lastBookId = String(S.currentBook?.id || '');
   COMMENTS.lastChapterIndex = chapterIndex;
@@ -2579,7 +3300,7 @@ function positionFloatingPopup(popup, anchorEl, { x = window.innerWidth - 360, y
 function enqueueTimedComments() {
   if (!S.currentBook) return;
   const currentBookId = String(S.currentBook.id);
-  const currentTime = chapterRelativeTime(audio.currentTime || 0);
+  const currentTime = getCurrentPlaybackSnapshot('comments')?.chapterPosition || 0;
   const lastTime = COMMENTS.lastPlaybackTime || 0;
   const playbackJumped = Math.abs(currentTime - lastTime) > 2;
   if (COMMENTS.lastBookId !== currentBookId
@@ -2830,10 +3551,11 @@ function ensureCommentPolling() {
 
 function openCommentComposer(context = {}) {
   if (!S.currentBook || !authUser) return;
+  const snapshot = getCurrentPlaybackSnapshot('commentComposer');
   COMMENTS.composerContext = {
     bookId: S.currentBook.id,
     chapterIndex: S.chapterIndex,
-    audioTimestampSeconds: Number(chapterRelativeTime(audio.currentTime || 0).toFixed(3)),
+    audioTimestampSeconds: Number((snapshot?.chapterPosition || 0).toFixed(3)),
     selectedText: context.selectedText || null,
     epubChapterIndex: context.epubChapterIndex ?? null,
     epubParagraphIndex: context.epubParagraphIndex ?? null,
@@ -3801,59 +4523,7 @@ async function importBook() {
 
 // ── Audio events ──────────────────────────────────────────────────────────────
 function setupAudio() {
-  audio.addEventListener('play', () => {
-    S.isPlaying = true;
-    updatePlayButton(true);
-    // Save locally every 3s
-    clearInterval(S.saveInterval);
-    S.saveInterval = setInterval(savePlayback, 3000);
-    // Push progress to Supabase every 3s (separate from local save so
-    // the debounce in schedulePushProgress never blocks the playing case)
-    clearInterval(S.syncInterval);
-    S.syncInterval = setInterval(() => {
-      if (!authUser || !S.currentBook) return;
-      api.sync.push({
-        type: 'progress',
-        bookId: S.currentBook.id,
-        bookTitle: S.currentBook.title,
-        chapterIndex: S.chapterIndex,
-        position: audio.currentTime,
-        speed: S.speed,
-      });
-    }, 3000);
-  });
-
-  audio.addEventListener('pause', () => {
-    S.isPlaying = false;
-    updatePlayButton(false);
-    clearInterval(S.saveInterval);
-    clearInterval(S.syncInterval);
-    savePlayback();
-  });
-
-  audio.addEventListener('ended', () => {
-    clearInterval(S.saveInterval);
-    clearInterval(S.syncInterval);
-    const next = S.chapterIndex + 1;
-    if (S.currentBook && next < S.currentBook.chapters.length) {
-      playChapter(next, 0);
-    } else {
-      S.isPlaying = false;
-      updatePlayButton(false);
-      savePlayback();
-    }
-  });
-
-  audio.addEventListener('timeupdate', () => {
-    if (S.isChapterTransition) return;
-    if (!S.isSeeking) updateSeekBar();
-    enqueueTimedComments();
-  });
-
-  audio.addEventListener('error', e => {
-    S.isChapterTransition = false;
-    console.error('Audio error:', e);
-  });
+  PlaybackController.bindAudioEvents();
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────────

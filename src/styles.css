@@ -1080,7 +1080,7 @@ body.player-view-active .sidebar-empty {
   bottom: 12px; right: 12px;
   z-index: 2;
   }
-  #now-playing-meta { width: 100%; }
+#now-playing-meta { width: 100%; }
 #now-progress-copy {
   font-size: 10px;
   letter-spacing: 0.2em;
@@ -1112,9 +1112,11 @@ body.player-view-active .sidebar-empty {
 #chapter-progress-row {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  width: 100%;
+  width: min(100%, 430px);
   max-width: 430px;
+  margin: 0 auto;
 }
 #chapter-progress-row span { font-size: 11px; color: var(--text-muted); flex-shrink: 0; min-width: 58px; font-family: 'JetBrains Mono', monospace; }
 #ch-current { text-align: right; color: rgba(244,239,230,0.72); }
@@ -1259,7 +1261,7 @@ body.player-view-active .sidebar-empty {
 .play-btn:hover { box-shadow: 0 8px 22px rgba(139,92,246,0.7) !important; transform: scale(1.05); }
 .tb-label { gap: 4px; font-size: 11px; font-family: 'Inter', sans-serif; font-weight: 600; color: var(--text-dim); flex-direction: row; width: auto; padding: 0 10px; }
 
-.pb-seek-row { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; }
+.pb-seek-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); max-width: 420px; margin: 0 auto; }
 .pb-seek-row span { font-size: 10px; color: var(--text-muted); flex-shrink: 0; min-width: 34px; font-family: 'JetBrains Mono', monospace; }
 #pb-current { text-align: right; }
 

@@ -1,90 +1,59 @@
-# Grimoire
+# Sanctum
 
-A local audiobook player for Windows. Built for people who own their files and want to keep it that way — no accounts, no subscriptions, no cloud.
+Sanctum is a private audiobook library and player. Desktop owns importing and library management; Android is the listening companion.
 
----
+The desktop app opens directly into the library with no login or account setup. A previously saved cloud session may continue syncing in the background, but it is never required to use the app locally.
 
-## What it does
+Device sync is optional and lives under Settings. Connect the private desktop
+sync account once, generate a five-minute phone code, and enter it in Android
+Settings. Each device receives its own session; normal launches never show a
+login screen.
 
-Grimoire manages a library of local MP3, M4B, and MP4 audiobook files. It tracks your position across sessions, lets you pick up exactly where you left off, and handles the messiness of real audiobook collections — files split across dozens of numbered chapters, single 40-hour monoliths, inconsistent naming, the lot.
+Connected devices share one cloud library: S3 stores the media, and Supabase
+stores its catalog and reading/listening state. Desktop imports and metadata
+edits publish to the shared catalog. Both apps stream cloud audiobook parts
+without waiting for a whole chapter to download; opened parts cache locally.
+Android also offers Download for offline and Remove download on title details.
 
-Beyond playback, it can transcribe your books locally using your GPU and display the transcript synced word-by-word to the audio as it plays.
+Delete everywhere removes a title from the shared library and queues deletion
+of its cloud objects and local files on every device. Offline devices apply it
+when they reconnect. Deletion identities remain in the catalog so stale uploads
+and queued progress cannot restore the title. Failed cleanup stays queued.
 
----
+Run `npm run test:sync` for isolated regression checks. The explicitly live
+`node scripts/verify-live-sync.js` checks authenticated desktop/phone code paths
+against S3 and the backend using temporary verification titles. Its report is
+written to `dist/live-sync-verification.json`; it does not exercise a physical
+phone. Deploy the deletion migrations and both `s3-media-url` and
+`s3-media-delete` Edge Functions when setting up another backend.
 
-## Features
+The complete former multimedia application is preserved on `archive/multimedia-sanctum-2026-09` and tagged `multimedia-sanctum-2026-09`. The initial Android audiobook prototype is preserved separately on `prototype/android-audiobook-initial`.
 
-**Library**
-- Import folders of audio files as a single book — chapters are sorted numerically and played sequentially
-- Persistent library stored in SQLite — progress, bookmarks, speed settings, and ratings survive restarts
-- Cover art auto-detected from embedded metadata or set manually
-- Star ratings (half-star increments), rename, re-import
+## Run the desktop app
 
-**Playback**
-- Resumes from exact position, even mid-chapter
-- Per-book playback speed (0.75× to 2×)
-- Skip forward/back, sleep timer, volume control
-- Keyboard shortcuts
-
-**Chapter splitting**
-- Silence-based detection for splitting single-file audiobooks into chapters
-- AI-assisted detection using Whisper — listens for "Chapter X" in the audio to confirm real chapter breaks
-- Known chapter count mode — finds the N longest silences and splits there
-- Preview before committing, original file kept as backup
-
-**Transcription**
-- GPU-accelerated transcription via faster-whisper (CUDA float16)
-- Word-level timestamps — each word is highlighted in sync with playback
-- Fullscreen reading mode with follow-along karaoke highlighting
-- Transcripts saved to disk and loaded instantly on subsequent opens
-
----
-
-## Requirements
-
-- Windows 10/11
-- Node.js 18+
-- Python 3.11 (for transcription and AI chapter detection)
-- NVIDIA GPU recommended for transcription (CPU fallback available)
-
-For transcription features:
-```
-py -3.11 -m pip install faster-whisper
-```
-
----
-
-## Getting started
-
-```bash
-git clone https://github.com/bakralakhras/Grimoire.git
-cd Grimoire
-npm install
+```powershell
+npm ci
 npm start
 ```
 
-Import a book by clicking **+ Import** and selecting a folder containing your audio files. Grimoire will sort the chapters, detect cover art, and add it to your library.
+## Install on another Windows PC
 
----
+Download `Sanctum-Setup-1.0.16-x64.exe` from the
+[Sanctum 1.0.16 release](https://github.com/bakralakhras/Grimoire/releases/tag/sanctum-v1.0.16)
+and run Setup. Existing Sanctum installations can be upgraded without uninstalling.
+The installer preserves the local library and settings.
 
-## Stack
+To build from source instead, install Git and Node.js 22, then run:
 
-- Electron
-- SQLite via better-sqlite3
-- faster-whisper for transcription
-- ffmpeg-static for audio processing
-- Vanilla JS frontend
+```powershell
+git clone --branch sanctum-pc-install https://github.com/bakralakhras/Grimoire.git
+cd Grimoire
+npm ci
+npm run build -- --x64 --publish never
+```
 
----
+Run the generated `dist\Sanctum-Setup-1.0.16-x64.exe`. Local `.env` files and
+credentials are excluded from the repository. Device sync is optional; connect
+the same account in Settings to access the shared library on the other PC.
 
-## Status
-
-Active development. Core playback, library management, and transcription are stable. Chapter splitting and karaoke sync are functional but being refined.
-
-Planned: Supabase sync for cross-device progress, EPUB import, Android/iOS companion app, packaged installer.
-
----
-
-## License
-
-MIT
+The active desktop profile is `%APPDATA%\sanctum`. Existing book and manhwa records remain untouched but are not shown by the audiobook-first interface.

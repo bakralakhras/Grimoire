@@ -1988,6 +1988,20 @@ function chooseNewestProgress(localRecord, remoteRecord, { preferRemoteOnEqual =
   return localTime > remoteTime || (localTime === remoteTime && !preferRemoteOnEqual) ? local : remote;
 }
 
+function receiveAudioProgress(remote) {
+  const bookId = String(remote?.bookId || '');
+  const book = db.books[bookId];
+  if (!book || inferMediaKind(book) !== 'audiobook' || book.cloudSource?.localContentDirty) return false;
+  if (book.cloudSource?.userId && book.cloudSource.userId !== currentUser?.id) return false;
+  const revision = book.cloudContentRevision || book.cloudSource?.revision;
+  if (revision && remote.metadata?.contentRevision !== revision) return false;
+  const incoming = normalizeProgressRecord(remote, bookId);
+  if (!isValidProgressRecord(incoming) || progressTimestamp(incoming.updatedAt) <= progressTimestamp(db.playback[bookId]?.updatedAt)) return false;
+  db.playback[bookId] = { chapterIndex: incoming.chapterIndex, position: incoming.position, speed: incoming.speed,
+    updatedAt: incoming.updatedAt, deviceId: remote.deviceId || null };
+  return true;
+}
+
 function resolveCatalogLibraryProgressTarget(localBookId, libraryBookIds) {
   const rawBookId = String(localBookId || '');
   if (!rawBookId) return null;
@@ -2041,7 +2055,12 @@ async function doSyncNow(op) {
     if (op.type === 'artwork') return await syncArtwork(op);
     if (op.type === 'progress') {
       if (!sanctumSync) return { ok: false, error: 'Cross-device sync is not initialized.' };
+      const owner = currentUser?.id;
       const result = await sanctumSync.pushProgress(op);
+      if (currentUser?.id === owner && result.progress && receiveAudioProgress(result.progress)) {
+        saveDb({ sync: false });
+        mainWindow?.webContents.send('sync:progress', { bookId: result.progress.bookId, ...db.playback[result.progress.bookId] });
+      }
       return result.skipped ? { ...result, ok: false, error: 'Shared library sync is not available yet.' } : result;
     } else if (op.type === 'media_progress') {
       if (!sanctumSync) return { ok: false, error: 'Cross-device sync is not initialized.' };
@@ -3087,6 +3106,7 @@ app.whenReady().then(async () => {
     getLocalMedia: mediaId => db?.books?.[mediaId] || (db?.manhwa?.[mediaId] ? { ...db.manhwa[mediaId], mediaKind: 'manhwa' } : db?.screens?.[mediaId]) || null,
     deviceId,
     log: (...args) => dbg('sanctum-sync:', ...args),
+    onProgress: () => mainWindow?.webContents.send('sync:progress', null),
   });
   dbg('startup: packaged =', app.isPackaged, '| userData =', app.getPath('userData'));
   const s3cfgExists = fs.existsSync(s3ConfigPath());
@@ -5837,7 +5857,11 @@ function registerIPC() {
     const normalized = normalizePlaybackSavePayload(payload);
     if (!normalized) return { error: 'Invalid playback payload' };
     const { bookId, chapterIndex, position, speed } = normalized;
-    db.playback[bookId] = { chapterIndex, position, speed, updatedAt: isValidProgressTimestamp(payload.updatedAt) ? payload.updatedAt : new Date().toISOString() };
+    const updatedAt = isValidProgressTimestamp(payload.updatedAt) ? payload.updatedAt : new Date().toISOString();
+    if (progressTimestamp(updatedAt) < progressTimestamp(db.playback[bookId]?.updatedAt)) {
+      return { saved: false, playback: db.playback[bookId] };
+    }
+    db.playback[bookId] = { chapterIndex, position, speed, updatedAt, deviceId };
     saveDb();
     const book = db.books[bookId];
     if (currentUser && book && inferMediaKind(book) === 'audiobook' && (!book.cloudSource || book.cloudSource.userId === currentUser.id)) {
@@ -5847,7 +5871,7 @@ function registerIPC() {
         metadata:{player:'sanctum-desktop',positionBasis:'chapter'}});
       void flushQueue();
     }
-    return true;
+    return { saved: true, playback: db.playback[bookId] };
   });
 
   // Get playback state
@@ -6910,6 +6934,7 @@ function registerIPC() {
 
   ipcMain.handle('auth:logout', async () => {
     try { if (supabase) await supabase.auth.signOut(); } catch {}
+    sanctumSync?.stopProgressWatch?.();
     currentUser = null;
     clearSession();
     offlineQueue = [];
@@ -7094,7 +7119,7 @@ function registerIPC() {
         desktopMirror?.adoptRemote(restoredLibrary.adopted, restoredLibrary.removed);
       }
 
-      const queuedProgressBookIds = new Set(remoteProgressBookIds);
+      const queuedProgressBookIds = new Set([...remoteProgressBookIds, ...(crossDevicePull.progress || []).map(row => row.bookId)]);
       for (const [localBookId, localRecord] of Object.entries(db.playback || {})) {
         const target = resolveCatalogLibraryProgressTarget(localBookId, libraryBookIds);
         if (!target || queuedProgressBookIds.has(target.bookId)) continue;
@@ -7169,6 +7194,32 @@ function registerIPC() {
       setSyncStatus('offline');
       return { error: e.message };
     }
+  });
+
+  let playbackPull = null;
+  ipcMain.handle('sync:pullProgress', () => {
+    if (!supabase || !currentUser || !sanctumSync) return { skipped: true };
+    const owner = currentUser.id;
+    if (playbackPull?.owner === owner) return playbackPull.promise;
+    const promise = (async () => {
+      const result = await sanctumSync.pullProgress();
+      if (currentUser?.id !== owner) throw Error('Account changed during sync.');
+      if (!result.ok) return result;
+      let changed = false;
+      const progress = [];
+      for (const remote of result.progress) {
+        changed = receiveAudioProgress(remote) || changed;
+        if (db.books[remote.bookId] && inferMediaKind(db.books[remote.bookId]) === 'audiobook' && db.playback[remote.bookId]) {
+          progress.push({ bookId: remote.bookId, ...db.playback[remote.bookId], fromThisDevice: db.playback[remote.bookId].deviceId === deviceId });
+        }
+      }
+      if (changed) saveDb({ sync: false });
+      return { success: true, progress, status: offlineQueue.length ? syncStatus : 'synced' };
+    })().catch(error => ({ error: error.message })).finally(() => {
+      if (playbackPull?.promise === promise) playbackPull = null;
+    });
+    playbackPull = { owner, promise };
+    return promise;
   });
 
   ipcMain.handle('sync:getStatus', () => ({ status: syncStatus, detail: '' }));

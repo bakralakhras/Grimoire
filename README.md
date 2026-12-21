@@ -9,6 +9,12 @@ sync account once, generate a five-minute phone code, and enter it in Android
 Settings. Each device receives its own session; normal launches never show a
 login screen.
 
+Audiobook positions sync automatically between connected laptops and the phone.
+Play checks the latest cloud checkpoint before resuming. Pause and seek save
+immediately; closing an idle player cannot overwrite another device's position.
+The latest playback action wins, including a deliberate rewind. Install 1.0.17
+on both laptops for the corrected handoff behavior.
+
 Connected devices share one cloud library: S3 stores the media, and Supabase
 stores its catalog and reading/listening state. Desktop imports and metadata
 edits publish to the shared catalog. Both apps stream cloud audiobook parts
@@ -38,8 +44,8 @@ npm start
 
 ## Install on another Windows PC
 
-Download `Sanctum-Setup-1.0.16-x64.exe` from the
-[Sanctum 1.0.16 release](https://github.com/bakralakhras/Grimoire/releases/tag/sanctum-v1.0.16)
+Download `Sanctum-Setup-1.0.17-x64.exe` from the
+[Sanctum 1.0.17 release](https://github.com/bakralakhras/Grimoire/releases/tag/sanctum-v1.0.17)
 and run Setup. Existing Sanctum installations can be upgraded without uninstalling.
 The installer preserves the local library and settings.
 
@@ -52,7 +58,7 @@ npm ci
 npm run build -- --x64 --publish never
 ```
 
-Run the generated `dist\Sanctum-Setup-1.0.16-x64.exe`. Local `.env` files and
+Run the generated `dist\Sanctum-Setup-1.0.17-x64.exe`. Local `.env` files and
 credentials are excluded from the repository. Device sync is optional; connect
 the same account in Settings to access the shared library on the other PC.
 

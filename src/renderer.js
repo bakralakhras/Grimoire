@@ -605,6 +605,7 @@ const PlaybackController = {
     S.speed = progress.speed || S.speed || 1;
     S.playbackClock = buildPlaybackClock(book, S.chapterIndex, this.audio, progress.position);
     S.pendingProgressTiming = null;
+    S.progressDirty = false;
     playbackDebug('loadBook', { bookId: book.id, progress, snapshot: this.getSnapshot() });
     return progress;
   },
@@ -613,18 +614,28 @@ const PlaybackController = {
     return controllerPlayChapter(chapterIndex, position);
   },
 
-  play() {
+  async play() {
     if (!S.currentBook) return;
+    const book = S.currentBook;
+    const request = S.playRequest = (S.playRequest || 0) + 1;
+    await refreshPlaybackProgress({ applyToPlayer: false });
+    if (request !== S.playRequest || S.currentBook?.id !== book.id) return;
+    const fresh = S.books.find(item => item.id === book.id);
+    if (fresh && (Date.parse(fresh.playback?.updatedAt) || 0) > (Date.parse(book.playback?.updatedAt) || 0)) {
+      const progress = this.loadBook(fresh, fresh.playback);
+      return controllerPlayChapter(progress.chapterIndex, progress.position, true);
+    }
     this.audio.play().catch(console.error);
   },
 
   pause() {
+    S.playRequest = (S.playRequest || 0) + 1;
     this.audio.pause();
   },
 
   togglePlay() {
     if (!S.currentBook) return;
-    if (this.audio.paused) this.play();
+    if (this.audio.paused) return this.play();
     else this.pause();
   },
 
@@ -697,21 +708,25 @@ const PlaybackController = {
 
     this.audio.addEventListener('play', () => {
       S.isPlaying = true;
+      S.progressDirty = true;
       updatePlayButton(true);
       clearInterval(S.saveInterval);
-      S.saveInterval = setInterval(() => this.saveProgress('interval', { syncMode: 'none' }), 5000);
+      S.saveInterval = setInterval(() => this.saveProgress('interval', { syncMode: 'none' }), 2000);
       clearInterval(S.syncInterval);
       S.syncInterval = null;
+      if (!S.isChapterTransition) void this.saveProgress('play', { syncMode: 'immediate' }).catch(console.error);
       playbackDebug('play', this.getSnapshot('play'));
     });
 
     this.audio.addEventListener('pause', () => {
+      const wasPlaying = S.isPlaying;
       S.isPlaying = false;
       updatePlayButton(false);
       clearInterval(S.saveInterval);
       clearInterval(S.syncInterval);
       if (S.isChapterTransition) return;
-      this.saveProgress('pause');
+      if (wasPlaying) S.progressDirty = true;
+      void this.saveProgress('pause', { syncMode: 'immediate' }).catch(console.error);
       playbackDebug('pause', this.getSnapshot('pause'));
     });
 
@@ -741,6 +756,7 @@ const PlaybackController = {
         return;
       }
       if (advanceEmbeddedChapterIfNeeded()) return;
+      if (!this.audio.paused) S.progressDirty = true;
       if (!S.isSeeking) this.render(this.getSnapshot('timeupdate'));
       enqueueTimedComments();
     });
@@ -1963,10 +1979,82 @@ async function applySharedPlayback(fresh) {
   const changed = fresh.cloudSource?.revision !== current.cloudSource?.revision;
   const newer = (Date.parse(fresh.playback?.updatedAt || '') || 0) > (Date.parse(current.playback?.updatedAt || '') || 0);
   if (!changed && (!audio.paused || !newer)) return;
+  clearTimeout(_progressPushTimer);
+  S.progressDirty = false;
   const progress = PlaybackController.loadBook(fresh,fresh.playback || {chapterIndex:0,position:0,speed:S.speed});
   $('speed-select').value = String(S.speed);
   if ($('echo-speed')) $('echo-speed').value = String(S.speed);
   await controllerPlayChapter(progress.chapterIndex,progress.position,false);
+}
+
+let playbackProgressRefresh = null;
+async function acceptPlaybackProgress(progress) {
+  const id = String(progress?.bookId || '');
+  if (!id) return;
+  const current = S.currentBook?.id === id ? S.currentBook : null;
+  const book = S.books.find(item => item.id === id);
+  const incomingTime = Date.parse(progress.updatedAt) || 0;
+  const currentTime = Date.parse(current?.playback?.updatedAt) || 0;
+  if (book && incomingTime > (Date.parse(book.playback?.updatedAt) || 0)) {
+    S.books[S.books.indexOf(book)] = { ...book, playback: { ...progress } };
+  }
+  if (!current || incomingTime <= currentTime || S.isChapterTransition || progress.fromThisDevice) return;
+  // A different device has taken over. Pause without publishing this player's
+  // stale position, then load the accepted cloud checkpoint without starting it.
+  const fresh = { ...current, playback: { ...progress } };
+  S.isChapterTransition = true;
+  S.progressDirty = false;
+  clearTimeout(_progressPushTimer);
+  audio.pause();
+  S.isChapterTransition = false;
+  await applySharedPlayback(fresh);
+}
+
+async function refreshPlaybackProgress({ applyToPlayer = true } = {}) {
+  if (!authUser || !navigator.onLine || !api.sync.pullProgress) return;
+  const owner = authUser.id;
+  if (!playbackProgressRefresh || playbackProgressRefresh.owner !== owner) {
+    const promise = api.sync.pullProgress().finally(() => {
+      if (playbackProgressRefresh?.promise === promise) playbackProgressRefresh = null;
+    });
+    playbackProgressRefresh = { owner, promise };
+  }
+  try {
+    const result = await playbackProgressRefresh.promise;
+    if (authUser?.id !== owner) return;
+    if (result?.error) { updateSyncDot({ status: 'offline', detail: result.error }); return; }
+    for (const progress of result?.progress || []) {
+      if (applyToPlayer) await acceptPlaybackProgress(progress);
+      else {
+        const book = S.books.find(item => item.id === progress.bookId);
+        if (book && (Date.parse(progress.updatedAt) || 0) > (Date.parse(book.playback?.updatedAt) || 0)) {
+          // Keep the loaded player separate so resume can detect a newer save.
+          const index = S.books.indexOf(book);
+          S.books[index] = { ...book, playback: { ...progress } };
+        }
+      }
+    }
+    if (result?.success) updateSyncDot({ status: result.status || 'synced' });
+  } catch (error) { updateSyncDot({ status: 'offline', detail: error.message }); }
+}
+
+function bindPlaybackSync() {
+  if (bindPlaybackSync.bound) return;
+  bindPlaybackSync.bound = true;
+  const refresh = () => { void refreshPlaybackProgress(); };
+  window.addEventListener('focus', refresh);
+  window.addEventListener('online', refresh);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refresh();
+    else if (!audio.paused) void saveCanonicalProgress({ reason: 'background', syncMode: 'immediate' }).catch(console.error);
+  });
+  api.sync.onProgress?.(progress => {
+    if (!authUser) return;
+    if (progress) void acceptPlaybackProgress(progress).catch(console.error);
+    else refresh();
+  });
+  setInterval(refresh, 3000);
+  refresh();
 }
 async function refreshSharedLibrary() {
   if (!authUser || !navigator.onLine || document.visibilityState === 'hidden') return;
@@ -2289,6 +2377,7 @@ async function saveCollectionManageModal() {
 
 // ── Open book ────────────────────────────────────────────────────────────────
 async function openBook(bookId) {
+  await refreshPlaybackProgress({ applyToPlayer: false });
   // Check if it's a catalog book (in S.books with isCatalog flag)
   const catBook = S.books.find(b => String(b.id) === String(bookId) && b.isCatalog);
   if (catBook) return openCatalogBook(catBook);
@@ -2302,6 +2391,7 @@ async function openBook(bookId) {
     closeTranscriptPanel();
   }
 
+  if (S.currentBook) await saveCanonicalProgress({ reason: 'switch-book', syncMode: 'immediate' });
   const pb = PlaybackController.loadBook(book, book.playback || { chapterIndex: 0, position: 0, speed: 1 });
   S.bookmarks = await api.getBookmarks(bookId);
 
@@ -2324,6 +2414,7 @@ async function openBook(bookId) {
 }
 
 async function openCatalogBook(book) {
+  await refreshPlaybackProgress({ applyToPlayer: false });
   if (!book.downloadedLocally) {
     // No streaming — prompt to download first
     const ok = confirm(`"${book.title}" hasn't been downloaded on this device yet.\n\nDownload now to play?`);
@@ -2347,6 +2438,7 @@ async function openCatalogBook(book) {
 
   const freshBook = S.books.find(b => b.id === book.id) || book;
   const rawPlayback = await api.getPlayback(freshBook.id);
+  if (S.currentBook) await saveCanonicalProgress({ reason: 'switch-book', syncMode: 'immediate' });
   const pb = PlaybackController.loadBook(freshBook, rawPlayback || { chapterIndex: 0, position: 0, speed: 1 });
   freshBook.playback = pb || null;
   S.bookmarks = await api.getBookmarks(freshBook.id);
@@ -2367,7 +2459,7 @@ async function openCatalogBook(book) {
 }
 
 // ── Player ───────────────────────────────────────────────────────────────────
-async function controllerPlayChapter(index, startPos = 0, autoPlay = true) {
+async function controllerPlayChapter(index, startPos = 0, autoPlay = true, { saveOnLoad = false } = {}) {
   const book = S.currentBook;
   if (!book) return;
 
@@ -2499,6 +2591,10 @@ async function controllerPlayChapter(index, startPos = 0, autoPlay = true) {
       resetCommentPlaybackState(safeStart, index);
       S.isChapterTransition = false;
       S.pendingProgressTiming = null;
+      if (saveOnLoad) {
+        S.progressDirty = true;
+        void saveCanonicalProgress({ reason: 'seek', syncMode: 'immediate' }).catch(console.error);
+      }
       renderProgressUI({ book, ...clock, remaining: Math.max(0, clock.chapterDuration - clock.chapterPosition) });
       renderSeekBarCommentDots();
       if (autoPlay) audio.play().catch(err => console.error('Play error:', err));
@@ -2582,7 +2678,7 @@ function controllerSeekTo(position, { fromScrub = false } = {}) {
   const duration = snapshot.chapterDuration || Math.max(0, position);
   const nextRelative = clampProgress(position, duration);
   if (S.cloudStream?.bookId === S.currentBook?.id && (nextRelative < S.cloudStream.partStart || nextRelative >= S.cloudStream.partEnd)) {
-    return controllerPlayChapter(S.chapterIndex,nextRelative,!audio.paused);
+    return controllerPlayChapter(S.chapterIndex,nextRelative,!audio.paused,{ saveOnLoad: true });
   }
   if (fromScrub && Math.abs(snapshot.chapterPosition - nextRelative) < 0.016) return;
   const clock = buildPlaybackClock(S.currentBook, S.chapterIndex, audio, nextRelative);
@@ -2592,6 +2688,8 @@ function controllerSeekTo(position, { fromScrub = false } = {}) {
   clock.mediaTime = toMediaTime(clock, nextRelative);
   setMediaCurrentTime(audio, clock.mediaTime);
   S.playbackClock = clock;
+  S.progressDirty = true;
+  void saveCanonicalProgress({ chapterIndex: S.chapterIndex, position: nextRelative, reason: 'seek', syncMode: 'immediate' }).catch(console.error);
   debugProgress(fromScrub ? 'scrub-seek' : 'seek', { book: S.currentBook, ...clock });
   resetCommentPlaybackState(nextRelative, S.chapterIndex);
   if (!S.isSeeking || !fromScrub) updateSeekBar();
@@ -2634,6 +2732,7 @@ function setVolume(v) {
 
 function setSpeed(v) {
   S.speed = parseFloat(v);
+  S.progressDirty = true;
   audio.playbackRate = S.speed;
   $('speed-select').value = String(S.speed);
   if ($('echo-speed')) $('echo-speed').value = String(S.speed);
@@ -3122,8 +3221,12 @@ async function savePlaybackAt(chapterIndex, position) {
 
 async function saveCanonicalProgress({ chapterIndex, position, speed, reason = 'save', syncMode = 'debounced' } = {}) {
   if (!S.currentBook) return;
+  if (!S.progressDirty && audio.paused && !Number.isFinite(position)) return;
   const currentBook = S.currentBook;
-  const updatedAt = new Date().toISOString();
+  const owner = authUser?.id;
+  // A laptop with a slightly earlier system clock must still be able to
+  // continue from the checkpoint it just received from another device.
+  const updatedAt = new Date(Math.max(Date.now(), (Date.parse(currentBook.playback?.updatedAt) || 0) + 1)).toISOString();
   const pending = S.isChapterTransition && S.pendingProgressTiming && !Number.isFinite(Number(position))
     ? S.pendingProgressTiming
     : null;
@@ -3138,22 +3241,31 @@ async function saveCanonicalProgress({ chapterIndex, position, speed, reason = '
     speed: speed ?? S.speed,
   });
   debugProgress('save-progress', { reason, ...normalized });
-  await api.savePlayback({
-    bookId: S.currentBook.id,
-    chapterIndex: normalized.chapterIndex,
-    position: normalized.position,
-    speed: normalized.speed,
-    updatedAt,
-  });
+  S.progressDirty = false;
+  let result;
+  try {
+    result = await api.savePlayback({ bookId: currentBook.id, chapterIndex: normalized.chapterIndex,
+      position: normalized.position, speed: normalized.speed, updatedAt });
+    if (result?.error) throw Error(result.error);
+  } catch (error) {
+    if (S.currentBook?.id === currentBook.id && authUser?.id === owner) S.progressDirty = true;
+    throw error;
+  }
+  if (authUser?.id !== owner) return normalized;
   // Sync progress in in-memory books list
-  const saved = { chapterIndex: normalized.chapterIndex, position: normalized.position, speed: normalized.speed, updatedAt };
+  const saved = result?.playback || { chapterIndex: normalized.chapterIndex, position: normalized.position, speed: normalized.speed, updatedAt };
+  if ((Date.parse(currentBook.playback?.updatedAt) || 0) > (Date.parse(saved.updatedAt) || 0)) return normalized;
+  if (result?.saved === false) {
+    await acceptPlaybackProgress({ bookId: currentBook.id, ...saved });
+    return normalized;
+  }
   currentBook.playback = saved;
   const lb = S.books.find(b => b.id === currentBook.id);
-  if (lb) {
+  if (lb && (Date.parse(saved.updatedAt) || 0) >= (Date.parse(lb.playback?.updatedAt) || 0)) {
     lb.playback = saved;
   }
-  if (syncMode === 'immediate') pushProgressSync({ book: currentBook, ...normalized, updatedAt });
-  else if (syncMode !== 'none') schedulePushProgress({ book: currentBook, ...normalized, updatedAt });
+  // The main process durably queues and sends this exact checkpoint. A second
+  // renderer push would race it and could re-publish an obsolete player state.
   return normalized;
 }
 
@@ -4840,6 +4952,7 @@ async function importBook() {
 // ── Audio events ──────────────────────────────────────────────────────────────
 function setupAudio() {
   PlaybackController.bindAudioEvents();
+  bindPlaybackSync();
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────────

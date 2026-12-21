@@ -270,6 +270,12 @@ contextBridge.exposeInMainWorld('api', {
   sync: {
     push:      (op) => ipcRenderer.invoke('sync:push', op),
     pull:      ()   => ipcRenderer.invoke('sync:pull'),
+    pullProgress: () => ipcRenderer.invoke('sync:pullProgress'),
+    onProgress: (cb) => {
+      const listener = (_event, progress) => cb(progress);
+      ipcRenderer.on('sync:progress', listener);
+      return () => ipcRenderer.removeListener('sync:progress', listener);
+    },
     getStatus: ()   => ipcRenderer.invoke('sync:getStatus'),
     getCapabilities: () => ipcRenderer.invoke('sync:getCapabilities'),
     onStatus:  (cb) => {

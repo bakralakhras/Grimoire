@@ -95,6 +95,7 @@ function progressRowToLegacy(row = {}, units = []) {
     completed: Boolean(row.completed),
     metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : {},
     serverUpdatedAt: row.server_updated_at || null,
+    deviceId: row.device_id || null,
   };
 }
 
@@ -136,13 +137,15 @@ function loadOrCreateDeviceId(filePath) {
 }
 
 class SanctumSync {
-  constructor({ supabase, getUser, getLocalMedia, deviceId, log = () => {} }) {
+  constructor({ supabase, getUser, getLocalMedia, deviceId, onProgress = () => {}, log = () => {} }) {
     this.supabase = supabase;
     this.getUser = getUser;
     this.getLocalMedia = getLocalMedia;
     this.deviceId = deviceId;
     this.log = log;
     this.available = null;
+    this.onProgress = onProgress;
+    this.progressChannel = null;
   }
 
   async probe({ force = false } = {}) {
@@ -175,7 +178,23 @@ class SanctumSync {
       last_seen_at: new Date().toISOString(),
     }, { onConflict: 'user_id,id' });
     if (error) throw error;
+    this.watchProgress();
     return { ok: true };
+  }
+
+  stopProgressWatch() {
+    if (this.progressChannel) void this.supabase.removeChannel(this.progressChannel);
+    this.progressChannel = null;
+  }
+
+  watchProgress() {
+    this.stopProgressWatch();
+    const owner = this.getUser()?.id;
+    if (!owner || typeof this.supabase.channel !== 'function') return;
+    this.progressChannel = this.supabase.channel(`desktop-progress:${owner}:${this.deviceId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sanctum_progress', filter: `user_id=eq.${owner}` }, () => {
+        if (this.getUser()?.id === owner) this.onProgress();
+      }).subscribe();
   }
 
   normalizeOperation(operation = {}) {
@@ -293,7 +312,11 @@ class SanctumSync {
       p_metadata: progress.metadata,
     });
     if (error) throw error;
-    return { ok: true, progress: data ? progressRowToLegacy(data) : null };
+    let units = [];
+    if (data && data.metadata?.positionBasis === 'part' && data.metadata?.chapterPositionMs == null) {
+      units = await pullAllRows(this.supabase.from('sanctum_units').select('*').eq('media_id', data.media_id).order('ordinal'));
+    }
+    return { ok: true, progress: data ? progressRowToLegacy(data, units) : null };
   }
 
   async pushLibraryItem(operation = {}) {
@@ -605,6 +628,32 @@ class SanctumSync {
       throw error;
     }
     return { ok: true };
+  }
+
+  async pullProgress() {
+    if (!(await this.probe())) return { skipped: true, reason: 'schema-unavailable' };
+    const userId = this.getUser().id;
+    const [members, rows] = await Promise.all([
+      pullAllRows(this.supabase.from('sanctum_library').select('media_id,metadata,deleted_at').eq('user_id', userId).order('media_id')),
+      pullAllRows(this.supabase.from('sanctum_progress').select('*').eq('user_id', userId).order('media_id')),
+    ]);
+    const memberships = new Map(members.filter(row => !row.deleted_at).map(row => [String(row.media_id), row]));
+    const progress = rows.filter(row => {
+      const member = memberships.get(String(row.media_id));
+      if (!member) return false;
+      const revision = member.metadata?.desktopManifest?.contentRevision;
+      return !revision || row.metadata?.contentRevision === revision;
+    });
+    const legacyIds = [...new Set(progress.filter(row => row.metadata?.chapterPositionMs == null
+      && (row.metadata?.positionBasis === 'part' || (row.metadata?.player === 'sanctum-android' && row.metadata?.positionBasis !== 'chapter')))
+      .map(row => row.media_id))];
+    const units = [];
+    for (let start = 0; start < legacyIds.length; start += 100) {
+      units.push(...await pullAllRows(this.supabase.from('sanctum_units').select('*')
+        .in('media_id', legacyIds.slice(start, start + 100)).order('media_id').order('ordinal')));
+    }
+    if (this.getUser()?.id !== userId) throw new Error('Account changed during sync. Pull discarded.');
+    return { ok: true, progress: progress.map(row => progressRowToLegacy(row, units)) };
   }
 
   async pull({ attempt = 0 } = {}) {

@@ -1,6 +1,6 @@
 {
   "name": "sanctum",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "A private desktop audiobook library and player",
   "main": "main.js",
   "scripts": {

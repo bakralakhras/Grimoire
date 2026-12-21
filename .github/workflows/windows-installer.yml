@@ -44,7 +44,7 @@ jobs:
           "$hash  $(Split-Path -Leaf $installer)" | Set-Content -LiteralPath $checksumPath -Encoding ascii
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Sanctum $version for Windows" --notes "Download and run the Windows x64 Setup executable. Existing Sanctum libraries and settings are preserved. Device sync can be connected in Settings." --latest=false
+            gh release create $tag --target $env:GITHUB_SHA --title "Sanctum $version for Windows" --notes "Install this update on both Windows laptops for automatic playback position sync. Play fetches the latest checkpoint before resuming; pause and seek save immediately. Idle players and delayed saves cannot overwrite a newer position. Existing libraries and settings are preserved." --latest
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the GitHub release.' }
           }
           gh release upload $tag $installer $checksumPath --clobber

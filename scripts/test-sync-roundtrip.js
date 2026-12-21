@@ -74,7 +74,7 @@ function desktopHandler(sync, extras = {}) {
     restoreDesktopLibrary: async (snapshot, userId) => require('../src/main/desktop-cloud-library').mergeCloudLibrary(db, snapshot, userId), desktopMirror: null,
     flushQueue: async () => {}, scheduleDesktopMirror: () => {}, clearTimeout: () => {}, desktopMirrorTimer: null,
     MIN_PROGRESS_SPEED: .25, MAX_PROGRESS_SPEED: 4, isSchemaUnavailable,
-    ipcMain: { handle: (_, fn) => { handler = fn; } }, setSyncStatus: value => { status = value; },
+    ipcMain: { handle: (name, fn) => { if (name === 'sync:pull') handler = fn; } }, setSyncStatus: value => { status = value; },
     saveDb: () => { saves++; }, saveQueue: () => {}, offlineQueue: [], doSync: async () => ({ ok: true }), ...extras,
   };
   vm.createContext(context);
@@ -87,6 +87,7 @@ function desktopHandler(sync, extras = {}) {
 (async () => {
   const sync = new SanctumSync({ supabase: client, getUser: () => ({ id: owner }) });
   let pulled = await sync.pull();
+  assert.equal((await sync.pullProgress()).progress[0].position, 1020.123, 'Lightweight laptop refresh uses the same exact chapter timeline');
   heartbeat=true;
   assert.equal((await sync.pull()).progress[0].position,1020.123,'Legacy playback heartbeats must not starve desktop library pulls');
   heartbeat=false;

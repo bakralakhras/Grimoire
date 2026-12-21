@@ -1,7 +1,7 @@
 'use strict';
 const { spawnSync } = require('node:child_process');
 const cases = [
-  'test-sync-roundtrip', 'test-desktop-progress-queue', 'test-library-deletion', 'test-desktop-streaming', 'test-split-publish-contract', 'test-audio-publication', 'test-desktop-mirror', 'test-desktop-cloud-library', 'test-desktop-asset-revisions',
+  'test-sync-roundtrip', 'test-desktop-progress-queue', 'test-desktop-playback-handoff', 'test-library-deletion', 'test-desktop-streaming', 'test-split-publish-contract', 'test-audio-publication', 'test-desktop-mirror', 'test-desktop-cloud-library', 'test-desktop-asset-revisions',
   'test-mobile-desktop-authority', 'test-mobile-progress-queue', 'test-mobile-asset-urls',
   'test-mobile-offline-login', 'test-mobile-port-sync', 'test-mobile-full-library', 'test-mobile-manual-sync', 'test-chapter-analysis', 'test-cloud-upload', 'smoke-cross-device-sync', 'smoke-mobile-audio', 'test-mobile-audio-runtime', 'smoke-desktop-pull',
 ];

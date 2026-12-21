@@ -3191,6 +3191,7 @@ function createWindow() {
       webSecurity: false,
     },
   });
+  require('./src/main/app-zoom').installAppZoom(mainWindow, app.getPath('userData'));
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 

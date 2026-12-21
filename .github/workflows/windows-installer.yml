@@ -44,7 +44,7 @@ jobs:
           "$hash  $(Split-Path -Leaf $installer)" | Set-Content -LiteralPath $checksumPath -Encoding ascii
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Sanctum $version for Windows" --notes "Install this update on both Windows laptops for automatic playback position sync. Play fetches the latest checkpoint before resuming; pause and seek save immediately. Idle players and delayed saves cannot overwrite a newer position. Existing libraries and settings are preserved." --latest
+            gh release create $tag --target $env:GITHUB_SHA --title "Sanctum $version for Windows" --notes "Zoom anywhere with Ctrl + mouse wheel or Ctrl + plus/minus. Ctrl + 0 resets to 100%. The full 25%-500% zoom range is saved separately on each computer. Includes the playback position sync fixes from 1.0.17. Existing libraries and settings are preserved." --latest
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the GitHub release.' }
           }
           gh release upload $tag $installer $checksumPath --clobber

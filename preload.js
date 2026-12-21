@@ -6,6 +6,17 @@ contextBridge.exposeInMainWorld('api', {
   maximize: () => ipcRenderer.send('window:maximize'),
   expand:   () => ipcRenderer.send('window:expand'),
   close:    () => ipcRenderer.send('window:close'),
+  zoom: {
+    change: action => ipcRenderer.send('app-zoom:change', { action }),
+    wheel: (deltaY, deltaMode = 0) => ipcRenderer.send('app-zoom:change', { action: 'wheel', deltaY, deltaMode }),
+    reset: () => ipcRenderer.send('app-zoom:change', { action: 'reset' }),
+    get: () => ipcRenderer.invoke('app-zoom:get'),
+    onChange: callback => {
+      const listener = (_event, factor) => callback(factor);
+      ipcRenderer.on('app-zoom:changed', listener);
+      return () => ipcRenderer.removeListener('app-zoom:changed', listener);
+    },
+  },
   homeBackground: {
     choose: data => ipcRenderer.invoke('homeBackground:choose', data),
     sync: data => ipcRenderer.invoke('homeBackground:sync', data),

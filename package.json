@@ -1,6 +1,6 @@
 {
   "name": "sanctum",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "A private desktop audiobook library and player",
   "main": "main.js",
   "scripts": {
@@ -15,6 +15,7 @@
     "test:navigation": "node scripts/smoke-hover-navigation.js",
     "test:cross-device": "node scripts/smoke-cross-device-sync.js",
     "test:sync": "node scripts/validate-sync.js",
+    "test:zoom": "node scripts/smoke-app-zoom.js",
     "test:media-isolation": "node scripts/smoke-media-isolation.js",
     "test:mobile-reader": "node scripts/test-mobile-publications.js && node scripts/smoke-mobile-reader.js",
     "test:mobile-audio": "node scripts/smoke-mobile-audio.js",

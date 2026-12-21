@@ -10466,7 +10466,8 @@ async function mountSanctumRendition(target) {
     view?.document?.addEventListener('wheel', event => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      adjustSanctumFontSize(event.deltaY < 0 ? 1 : -1);
+      if (api.zoom) api.zoom.wheel(event.deltaY, event.deltaMode);
+      else adjustSanctumFontSize(event.deltaY < 0 ? 1 : -1);
     }, { passive: false });
   });
   SANCTUM_READER.restoring = Boolean(target);

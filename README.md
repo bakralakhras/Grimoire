@@ -44,8 +44,8 @@ npm start
 
 ## Install on another Windows PC
 
-Download `Sanctum-Setup-1.0.17-x64.exe` from the
-[Sanctum 1.0.17 release](https://github.com/bakralakhras/Grimoire/releases/tag/sanctum-v1.0.17)
+Download `Sanctum-Setup-1.0.18-x64.exe` from the
+[Sanctum 1.0.18 release](https://github.com/bakralakhras/Grimoire/releases/tag/sanctum-v1.0.18)
 and run Setup. Existing Sanctum installations can be upgraded without uninstalling.
 The installer preserves the local library and settings.
 
@@ -58,8 +58,15 @@ npm ci
 npm run build -- --x64 --publish never
 ```
 
-Run the generated `dist\Sanctum-Setup-1.0.17-x64.exe`. Local `.env` files and
+Run the generated `dist\Sanctum-Setup-1.0.18-x64.exe`. Local `.env` files and
 credentials are excluded from the repository. Device sync is optional; connect
 the same account in Settings to access the shared library on the other PC.
 
 The active desktop profile is `%APPDATA%\sanctum`. Existing book and manhwa records remain untouched but are not shown by the audiobook-first interface.
+
+## Zoom
+
+Hold Ctrl and scroll the mouse wheel to zoom anywhere in the app. Ctrl + plus
+and Ctrl + minus also zoom; Ctrl + 0 returns to 100%. Zoom supports the full
+25%–500% display range and is remembered separately on each computer. Reader
+text-size and reading-width controls remain available for adjusting content.

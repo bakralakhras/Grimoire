@@ -1,0 +1,33 @@
+const assert = require('assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+const ts = require('../mobile/node_modules/typescript');
+(async () => {
+  const calls = [];
+  let fail = false;
+  const client = { functions: { invoke: async (_name, { body }) => {
+    calls.push(body.objects.length);
+    if (fail) return { data: null, error: { message: 'HTTP failure', context: { json: async () => ({ error: 'Storage is not configured' }) } } };
+    return { data: { urls: body.objects.map(object => ({ ...object, url: 'https://storage.test/' + object.objectPath })) }, error: null };
+  } } };
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync('mobile/src/data/asset-urls.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports: module.exports, module, URL, require: () => ({ supabase: client }) });
+  const resolver = module.exports.createAssetResolver();
+  const assets = Array.from({ length: 241 }, (_, i) => ({ bucketId: 's3:library', objectPath: `audio/${i}.m4a` }));
+  const urls = await resolver.signMany(assets);
+  assert.deepEqual(calls, [100, 100, 41]);
+  assert.equal(urls.length, 241);
+  assert.equal(urls[240], 'https://storage.test/audio/240.m4a');
+  await resolver.signOne('audio/0.m4a', 's3:library');
+  assert.equal(calls.length, 3, 'Already-signed objects should reuse their URL');
+  const track={bucketId:'s3:library',objectPath:'audio/1.m4a',uri:'https://storage.test/audio/1.m4a?X-Amz-Date=20261206T000000Z&X-Amz-Expires=21600'};
+  assert.equal(await module.exports.freshAudioUri(track,client,Date.parse('2026-12-06T01:00:00Z')),track.uri);
+  assert.equal(calls.length,3,'Unexpired playback URLs do not make network requests');
+  assert.equal(await module.exports.freshAudioUri(track,client,Date.parse('2026-12-06T07:00:00Z')),'https://storage.test/audio/1.m4a');
+  assert.equal(calls.at(-1),1,'Opening expired audio renews only the requested part, without a catalog refresh');
+  fail = true;
+  assert.equal(await resolver.signOne('cover.jpg', 's3:library'), null);
+  assert([...resolver.warnings].some(value => value.includes('Storage is not configured')), 'Show the actual storage failure instead of silently hiding art');
+  console.log('241 audio URLs signed in bounded batches; order, cache, and visible server errors verified.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

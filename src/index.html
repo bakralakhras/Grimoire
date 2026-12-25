@@ -3,22 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Grimoire</title>
+  <title>Sanctum</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Open+Sans:wght@400;500&family=Roboto:wght@400;500&family=Source+Sans+3:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="icon" href="../assets/grimoire-logo.png" type="image/png">
+  <link rel="icon" href="../assets/sanctum-app-icon.png" type="image/png">
+  <script>
+    try {
+      if (localStorage.getItem('sanctum-theme') === 'ethereal') {
+        document.documentElement.classList.add('sanctum-theme-ethereal');
+      }
+    } catch (_) {}
+  </script>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="design.css">
+  <link rel="stylesheet" href="reading.css">
 </head>
-<body>
+<body class="sanctum-opening">
 <div id="app">
 
   <!-- ── Titlebar ── -->
   <div id="titlebar">
     <div id="titlebar-drag">
-      <img src="../assets/grimoire-logo.png" alt="" class="logo-icon" />
-      <span class="titlebar-name" id="titlebar-name">Grimoire</span>
+      <img src="../assets/sanctum-mark-256.png" alt="" class="logo-icon" />
+      <span class="titlebar-name" id="titlebar-name">Sanctum</span>
     </div>
     <div id="window-controls">
       <button class="wc" id="btn-minimize" title="Minimize">─</button>
@@ -28,17 +37,850 @@
   </div>
 
   <!-- ── Body ── -->
-  <div id="body">
+  <section id="sanctum-gateway" class="sanctum-gateway" aria-labelledby="gateway-title" data-active-realm="books">
+    <img class="sanctum-keeper sanctum-keeper-current" src="../assets/sanctum-nocturne-florals-v1.png" alt="" aria-hidden="true">
+    <img class="sanctum-keeper sanctum-keeper-ethereal" src="../assets/sanctum-ethereal-lilies-v1.png" alt="" aria-hidden="true">
+    <div class="gateway-vignette" aria-hidden="true"></div>
+    <div class="gateway-crosshair gateway-crosshair-a" aria-hidden="true"></div>
+    <div class="gateway-crosshair gateway-crosshair-b" aria-hidden="true"></div>
+
+    <header class="gateway-header">
+      <a class="gateway-wordmark" href="#" aria-label="Sanctum home">
+        <img class="gateway-sigil" src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+        <span>SANCTUM</span>
+      </a>
+      <span class="gateway-chapter">THE THRESHOLD <b>/</b> MMXXVI</span>
+      <button id="gateway-theme-toggle" class="gateway-sound" type="button" aria-pressed="false" aria-label="Awaken the ethereal Sanctum">
+        <span>Nocturne</span><i aria-hidden="true"></i>
+      </button>
+    </header>
+
+    <div class="gateway-title-lockup">
+      <span class="gateway-overline">For the worlds that refuse to fade</span>
+      <h1 id="gateway-title" aria-label="Sanctum">SANC<span>T</span>UM</h1>
+      <p class="gateway-manifesto">Some worlds never let you go.<br>Keep them close.</p>
+    </div>
+
+    <div class="realm-display" aria-live="polite">
+      <span class="realm-count"><b id="realm-current">01</b> / 04</span>
+      <div class="realm-copy">
+        <span id="realm-type">THE WRITTEN WORD</span>
+        <h2 id="realm-name">The Archive</h2>
+        <p id="realm-description">Novels, essays, and worlds held between two covers.</p>
+      </div>
+      <button id="realm-enter" class="realm-enter" type="button" data-media="books">
+        <span>Enter realm</span><i aria-hidden="true">↗</i>
+      </button>
+    </div>
+
+    <nav class="realm-nav" aria-label="Choose a media realm">
+      <button class="realm-tab active" type="button" data-media="books" aria-pressed="true">
+        <span>01</span><strong>Books</strong><i></i>
+      </button>
+      <button class="realm-tab" type="button" data-media="audiobooks" aria-pressed="false">
+        <span>02</span><strong>Audio</strong><i></i>
+      </button>
+      <button class="realm-tab realm-tab-sealed" type="button" data-media="screen" aria-pressed="false" aria-disabled="true">
+        <span>03</span><strong>Screen</strong><em>SEALED</em><i></i>
+        <b class="realm-chain realm-chain-a" aria-hidden="true"></b>
+        <b class="realm-chain realm-chain-b" aria-hidden="true"></b>
+        <b class="realm-lock" aria-hidden="true"><u></u></b>
+      </button>
+      <button class="realm-tab" type="button" data-media="manhwa" aria-pressed="false">
+        <span>04</span><strong>Manhwa</strong><i></i>
+      </button>
+    </nav>
+
+    <div class="gateway-vertical-note" aria-hidden="true">THE STORIES YOU KEEP — KEEP YOU</div>
+    <footer class="gateway-footer">
+      <span>SCROLL TO WANDER</span>
+      <span class="gateway-footer-line"></span>
+      <span>AN ARCHIVE WITHOUT END</span>
+    </footer>
+  </section>
+
+  <section id="archive-realm" class="archive-realm hidden" aria-labelledby="archive-title">
+    <div class="archive-atmosphere" aria-hidden="true"></div>
+    <header class="archive-header">
+      <button class="archive-brand" id="archive-home" type="button" aria-label="Return to Sanctum home">
+        <img class="archive-brand-sigil" src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+        <span>SANCTUM</span>
+      </button>
+      <div class="archive-heading">
+        <span>THE WRITTEN WORD / PRIVATE COLLECTION</span>
+        <h1 id="archive-title">The Archive</h1>
+      </div>
+      <div class="archive-actions">
+        <button class="archive-search-trigger" id="archive-search-trigger" type="button">
+          <span>Search</span><kbd>Ctrl+K</kbd>
+        </button>
+        <button class="archive-find" id="archive-find-novel" type="button"><span>⌕</span> Discover books</button>
+        <button class="archive-add" id="archive-add-book" type="button"><span>+</span> Add books</button>
+      </div>
+    </header>
+    <div class="realm-search-panel hidden" id="archive-local-search" role="search">
+      <img src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+      <label for="archive-local-search-input">
+        <span>SEARCH THE STACKS</span>
+        <input id="archive-local-search-input" type="search" placeholder="Title, author, or series…" autocomplete="off" spellcheck="false">
+      </label>
+      <output id="archive-local-search-count">ALL VOLUMES</output>
+      <button id="archive-local-search-clear" type="button" aria-label="Clear and close search">×</button>
+    </div>
+
+    <main class="archive-chamber">
+      <div class="archive-chamber-heading">
+        <span><b id="archive-volume-count">00</b> VOLUMES IN THE STACKS</span>
+      </div>
+      <div class="archive-shelves" id="archive-shelves"></div>
+      <div class="archive-empty hidden" id="archive-empty">
+        <span>NO. 000</span>
+        <h2>The shelves are waiting.</h2>
+        <p>Bring the first world into your archive.</p>
+      </div>
+    </main>
+
+    <footer class="archive-footer">
+      <span>THE ARCHIVE NEVER FORGETS</span><i></i><span id="archive-progress-count">00 IN PROGRESS</span>
+    </footer>
+
+    <aside class="novel-job-dock hidden" id="novel-job-dock" aria-live="polite">
+      <header>
+        <span>ACQUISITION LEDGER</span>
+        <b id="novel-job-count">00</b>
+      </header>
+      <div id="novel-job-list"></div>
+    </aside>
+
+    <div class="archive-import-backdrop hidden" id="archive-import-modal">
+      <form class="archive-import-dialog" id="archive-import-form">
+        <button class="archive-import-close" id="archive-import-close" type="button" aria-label="Close">×</button>
+        <span class="archive-import-index">ARCHIVE ACQUISITION / 001</span>
+        <h2>Place a volume<br>on the shelf.</h2>
+        <p>Choose your EPUBs. We?ll fill in their titles and cover art.</p>
+
+        <div class="archive-import-layout">
+          <button class="archive-cover-picker" id="archive-cover-picker" type="button">
+            <img id="archive-cover-preview" alt="">
+            <span id="archive-cover-placeholder"><b>+</b> Choose cover</span>
+          </button>
+          <div class="archive-import-fields">
+            <label>
+              <span>EPUB FILE</span>
+              <button id="archive-epub-picker" type="button">
+                <b id="archive-epub-name">Choose .epub</b><i>Browse</i>
+              </button>
+            </label>
+            <label>
+              <span>VOLUME TITLE</span>
+              <input id="archive-title-input" type="text" maxlength="160" placeholder="The name on its spine" autocomplete="off">
+            </label>
+            <label><span>AUTHOR</span><input id="archive-author-input" type="text" maxlength="200" placeholder="From the EPUB metadata"></label>
+            <p class="design-note">Choose several EPUBs or drop them here. Titles and covers are read from each file.</p>
+            <div class="archive-import-error hidden" id="archive-import-error" role="alert"></div>
+            <button class="archive-import-submit" id="archive-import-submit" type="submit">
+              Add to the Archive <span>↗</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="archive-import-backdrop hidden" id="novel-search-modal">
+      <section class="novel-search-dialog" role="dialog" aria-modal="true" aria-labelledby="novel-search-title">
+        <button class="archive-import-close" id="novel-search-close" type="button" aria-label="Close">×</button>
+        <span class="archive-import-index">ARCHIVE ACQUISITION / REMOTE INDEX</span>
+        <div class="novel-search-heading">
+          <div>
+            <h2 id="novel-search-title">Find a world<br>not yet shelved.</h2>
+            <p>Search supported public archives, choose its source, then bind it as an EPUB.</p>
+          </div>
+          <span class="novel-engine-state" id="novel-engine-state">CHECKING ENGINE</span>
+        </div>
+        <form class="novel-query-form" id="novel-query-form">
+          <label for="novel-query">NOVEL TITLE</label>
+          <div>
+            <input id="novel-query" type="search" maxlength="80" placeholder="The Beginning After the End" autocomplete="off">
+            <button type="submit">Consult the index <span>→</span></button>
+          </div>
+        </form>
+        <div class="novel-setup hidden" id="novel-setup">
+          <p>The acquisition engine lives separately from Sanctum and must be prepared once on this machine.</p>
+          <button id="novel-setup-button" type="button">Prepare acquisition engine</button>
+        </div>
+        <div class="novel-progress hidden" id="novel-progress">
+          <div><i id="novel-progress-bar"></i></div>
+          <span id="novel-progress-message">Consulting the index…</span>
+          <button id="novel-cancel" type="button">Cancel</button>
+        </div>
+        <div class="novel-search-error hidden" id="novel-search-error"></div>
+        <div class="novel-results" id="novel-results">
+          <div class="novel-results-empty"><span>THE DISTANT CATALOGUE</span><p>A title is enough to begin.</p></div>
+        </div>
+        <aside class="novel-acquire-panel hidden" id="novel-acquire-panel">
+          <button id="novel-acquire-back" type="button">← Results</button>
+          <span>SELECTED VOLUME</span>
+          <h3 id="novel-acquire-title"></h3>
+          <label><span>SOURCE</span><select id="novel-source-select"></select></label>
+          <label>
+            <span>CHAPTERS</span>
+            <select id="novel-chapter-mode">
+              <option value="all">Complete available volume</option>
+              <option value="first">First chapters</option>
+              <option value="last">Latest chapters</option>
+            </select>
+          </label>
+          <label class="novel-count-field hidden" id="novel-count-field">
+            <span>CHAPTER COUNT</span>
+            <input id="novel-chapter-count" type="number" min="1" max="500" value="10">
+          </label>
+          <label class="novel-rights">
+            <input id="novel-rights-confirm" type="checkbox">
+            <span>I have legitimate access to this work and will keep this personal copy private.</span>
+          </label>
+          <button class="novel-bind" id="novel-bind" type="button">Gather and bind EPUB <span>↗</span></button>
+        </aside>
+      </section>
+    </div>
+  </section>
+
+  <section id="echo-realm" class="archive-realm echo-realm hidden" aria-labelledby="echo-title">
+    <div class="archive-atmosphere echo-atmosphere" aria-hidden="true"></div>
+    <header class="archive-header">
+      <button class="archive-brand" id="echo-home" type="button" aria-label="Return to Sanctum home">
+        <img class="archive-brand-sigil" src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+        <span>SANCTUM</span>
+      </button>
+      <div class="archive-heading">
+        <span>AUDIOBOOK LIBRARY</span>
+        <h1 id="echo-title">Your Library</h1>
+      </div>
+      <div class="archive-actions">
+        <button class="archive-search-trigger" id="echo-search-trigger" type="button">
+          <span>Search</span><kbd>Ctrl+K</kbd>
+        </button>
+        <button class="archive-add" id="echo-add-audio" type="button"><span>+</span> Add audio</button>
+      </div>
+    </header>
+    <div class="realm-search-panel echo-local-search hidden" id="echo-local-search" role="search">
+      <img src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+      <label for="echo-local-search-input">
+        <span>SEARCH AUDIOBOOKS</span>
+        <input id="echo-local-search-input" type="search" placeholder="Title, author, or narrator…" autocomplete="off" spellcheck="false">
+      </label>
+      <output id="echo-local-search-count">ALL VOICES</output>
+      <button id="echo-local-search-clear" type="button" aria-label="Clear and close search">×</button>
+    </div>
+    <main class="echo-stage" id="echo-stage">
+      <div class="echo-collection-count"><b id="echo-volume-count">00</b> AUDIOBOOKS</div>
+      <div class="echo-vault-architecture" aria-hidden="true">
+        <i class="echo-vault-orbit"></i>
+        <i class="echo-vault-pillar echo-vault-pillar-left"></i>
+        <i class="echo-vault-pillar echo-vault-pillar-right"></i>
+        <i class="echo-vault-floor"></i>
+      </div>
+      <div class="echo-signal" id="echo-collection-signal" aria-hidden="true"></div>
+      <div class="echo-gallery" id="echo-gallery"></div>
+      <div class="echo-selection hidden" id="echo-selection">
+        <nav class="echo-selection-nav" aria-label="Browse audiobooks">
+          <button id="echo-selection-previous" type="button" aria-label="Previous audiobook">←</button>
+          <button id="echo-selection-listen" type="button" aria-label="Open selected audiobook">▶</button>
+          <button id="echo-selection-next" type="button" aria-label="Next audiobook">→</button>
+        </nav>
+        <div class="echo-selection-copy">
+          <h2 id="echo-selection-title"></h2>
+          <p id="echo-selection-progress"></p>
+          <span id="echo-selection-narrator"></span>
+        </div>
+        <button class="echo-selection-open" id="echo-selection-open" type="button">
+          <span>OPEN VOICE</span><i>↗</i>
+        </button>
+      </div>
+      <div class="echo-empty hidden" id="echo-empty">
+        <span>THE CHAMBER IS SILENT</span>
+        <h2>No voices have been kept.</h2>
+        <p>Add an audiobook folder to start your library.</p>
+      </div>
+    </main>
+    <footer class="archive-footer echo-footer">
+      <span>EVERY VOICE LEAVES A TRACE</span><i></i><span id="echo-progress-count">00 IN PROGRESS</span>
+    </footer>
+  </section>
+
+  <section id="screen-realm" class="screen-realm hidden" aria-labelledby="screen-title">
+    <div class="screen-backdrop" id="screen-backdrop" aria-hidden="true"></div>
+    <div class="screen-curtain" aria-hidden="true"></div>
+    <header class="archive-header screen-header">
+      <button class="archive-brand" id="screen-home" type="button" aria-label="Return to Sanctum home">
+        <img class="archive-brand-sigil" src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+        <span>SANCTUM</span>
+      </button>
+      <div class="archive-heading">
+        <span>THE MOVING IMAGE / PRIVATE COLLECTION</span>
+        <h1 id="screen-title">The Theatre</h1>
+      </div>
+      <div class="archive-actions">
+        <button class="archive-search-trigger" id="screen-search-trigger" type="button">
+          <span>Search</span><kbd>Ctrl+K</kbd>
+        </button>
+        <button class="archive-add screen-discover-trigger" id="screen-discover" type="button"><span>⌕</span> Discover</button>
+      </div>
+    </header>
+
+    <div class="realm-search-panel screen-local-search hidden" id="screen-local-search" role="search">
+      <img src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+      <label for="screen-local-search-input">
+        <span>SEARCH YOUR PROGRAMME</span>
+        <input id="screen-local-search-input" type="search" placeholder="Title, director, cast, or genre…" autocomplete="off" spellcheck="false">
+      </label>
+      <output id="screen-local-search-count">ALL TITLES</output>
+      <button id="screen-local-search-clear" type="button" aria-label="Clear and close search">×</button>
+    </div>
+
+    <main class="screen-stage">
+      <div class="screen-stage-index">
+        <span><b id="screen-volume-count">00</b> TITLES IN THE PROGRAMME</span>
+        <nav aria-label="Filter the programme">
+          <button class="active" type="button" data-screen-filter="all">All</button>
+          <button type="button" data-screen-filter="movie">Films</button>
+          <button type="button" data-screen-filter="show">Series</button>
+        </nav>
+      </div>
+
+      <section class="screen-feature hidden" id="screen-feature" aria-live="polite">
+        <div class="screen-feature-poster" id="screen-feature-poster">
+          <span id="screen-feature-monogram"></span>
+        </div>
+        <div class="screen-feature-copy">
+          <span class="screen-feature-overline" id="screen-feature-overline">NOW IN THE PROGRAMME</span>
+          <h2 id="screen-feature-title"></h2>
+          <div class="screen-feature-meta" id="screen-feature-meta"></div>
+          <p id="screen-feature-plot"></p>
+          <div class="screen-feature-credits">
+            <span>DIRECTED BY</span>
+            <b id="screen-feature-director">UNKNOWN</b>
+          </div>
+          <div class="screen-feature-actions">
+            <button class="screen-watch hidden" id="screen-feature-watch" type="button"><span>▶</span> Watch</button>
+            <button class="screen-attach" id="screen-feature-attach" type="button"><span>+</span> <b id="screen-attach-label">Attach video</b></button>
+            <button id="screen-feature-remove" type="button">Remove from programme</button>
+          </div>
+        </div>
+        <span class="screen-feature-number" id="screen-feature-number">01</span>
+      </section>
+
+      <div class="screen-programme hidden" id="screen-programme" role="listbox" aria-label="Movies and shows"></div>
+
+      <div class="screen-empty" id="screen-empty">
+        <span>THE HOUSE IS DARK</span>
+        <h2>No stories are screening.</h2>
+        <p>Find a film or series and place it on tonight’s programme.</p>
+        <button id="screen-empty-discover" type="button">Open the programme index <i>↗</i></button>
+      </div>
+    </main>
+
+    <footer class="archive-footer screen-footer">
+      <span>EVERY FRAME LEAVES AN AFTERIMAGE</span><i></i><span id="screen-progress-count">00 IN PROGRESS</span>
+    </footer>
+
+    <div class="screen-discovery-backdrop hidden" id="screen-discovery-modal">
+      <section class="screen-discovery-dialog" role="dialog" aria-modal="true" aria-labelledby="screen-discovery-title">
+        <button class="archive-import-close" id="screen-discovery-close" type="button" aria-label="Close">×</button>
+        <span class="archive-import-index">THEATRE ACQUISITION / REMOTE PROGRAMME</span>
+        <header>
+          <div>
+            <h2 id="screen-discovery-title">Find what plays<br>next.</h2>
+            <p>Search films and television, then keep the titles that belong in your Sanctum.</p>
+          </div>
+          <span class="screen-provider-state" id="screen-provider-state">CHECKING INDEX</span>
+        </header>
+
+        <form class="screen-provider-setup hidden" id="screen-provider-setup">
+          <label for="screen-api-key">OMDb API KEY</label>
+          <p>The index needs your personal OMDb key. It stays in Sanctum’s main process and is never exposed to this page.</p>
+          <div>
+            <input id="screen-api-key" type="password" placeholder="Paste API key" autocomplete="off">
+            <button type="submit">Connect index</button>
+          </div>
+          <small id="screen-provider-error"></small>
+        </form>
+
+        <form class="screen-query-form hidden" id="screen-query-form">
+          <label for="screen-query">TITLE</label>
+          <div>
+            <input id="screen-query" type="search" maxlength="100" placeholder="Blade Runner 2049" autocomplete="off">
+            <select id="screen-query-type" aria-label="Title type">
+              <option value="">Films & series</option>
+              <option value="movie">Films only</option>
+              <option value="series">Series only</option>
+            </select>
+            <button type="submit">Search the index <span>→</span></button>
+          </div>
+        </form>
+
+        <div class="screen-discovery-status hidden" id="screen-discovery-status"></div>
+        <div class="screen-discovery-results" id="screen-discovery-results">
+          <div class="screen-discovery-idle"><span>THE DISTANT PROGRAMME</span><p>Search by title to begin.</p></div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="screen-player" class="screen-player hidden" aria-label="Sanctum video player">
+    <header class="screen-player-header">
+      <button id="screen-player-back" type="button">← <span>THE THEATRE</span></button>
+      <div>
+        <span id="screen-player-title">NOW SCREENING</span>
+        <h1 id="screen-player-unit-title"></h1>
+      </div>
+      <button id="screen-player-episodes-toggle" type="button">Episodes</button>
+      <button id="screen-player-fullscreen" type="button">Fullscreen</button>
+    </header>
+    <main class="screen-player-stage" id="screen-player-stage">
+      <video id="screen-video" preload="metadata"></video>
+      <button class="screen-player-center" id="screen-player-center" type="button" aria-label="Play or pause">▶</button>
+      <div class="screen-player-controls" id="screen-player-controls">
+        <button id="screen-player-play" type="button" aria-label="Play or pause">▶</button>
+        <span id="screen-player-current">0:00</span>
+        <input id="screen-player-seek" type="range" min="0" max="1000" value="0" aria-label="Video position">
+        <span id="screen-player-duration">0:00</span>
+        <button id="screen-player-mute" type="button" aria-label="Mute or unmute">VOL</button>
+        <input id="screen-player-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+        <button id="screen-player-next" type="button">NEXT →</button>
+      </div>
+      <aside class="screen-episode-panel hidden" id="screen-episode-panel">
+        <header><span>THE PROGRAMME</span><button id="screen-episode-close" type="button">×</button></header>
+        <div id="screen-episode-list"></div>
+      </aside>
+    </main>
+  </section>
+
+  <section id="echo-player" class="echo-player hidden" aria-label="Audiobook player">
+    <header class="echo-player-header">
+      <button id="echo-player-back" class="echo-player-back" type="button">← <span>LIBRARY</span></button>
+      <div class="echo-player-heading">
+        <span id="echo-player-book-title">OPEN AUDIOBOOK</span>
+        <h1 id="echo-player-chapter-title">Preparing the signal…</h1>
+      </div>
+      <div class="echo-player-actions">
+        <button id="echo-chapters-toggle" type="button">Chapters</button>
+        <button id="echo-split-toggle" class="hidden" type="button">Split</button>
+        <button id="echo-markers-toggle" type="button">Bookmarks</button>
+        <button id="echo-sleep-toggle" type="button">Sleep</button>
+        <button id="echo-focus-toggle" type="button">Focus</button>
+      </div>
+      <div class="echo-window-controls" aria-label="Window controls">
+        <button id="echo-window-minimize" type="button" aria-label="Minimize Sanctum">—</button>
+        <button id="echo-window-maximize" type="button" aria-label="Maximize or restore Sanctum">□</button>
+        <button id="echo-window-close" type="button" aria-label="Close Sanctum">×</button>
+      </div>
+    </header>
+    <main class="echo-listening-stage">
+      <div class="echo-cover" id="echo-player-cover"><span id="echo-player-cover-fallback"></span></div>
+      <section class="echo-signal-console">
+        <div class="echo-waveform-wrap">
+          <div class="echo-waveform" id="echo-waveform" role="slider" tabindex="0" aria-label="Audiobook position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+          <span id="echo-current-time">0:00</span>
+          <span id="echo-remaining-time">−0:00</span>
+        </div>
+        <nav class="echo-chapter-sequence" id="echo-chapter-sequence" aria-label="Select audiobook chapter"></nav>
+        <div class="echo-transport">
+          <button id="echo-skip-back" type="button" aria-label="Skip back 15 seconds"><span>−15</span></button>
+          <button id="echo-prev-chapter" type="button" aria-label="Previous chapter">|◀</button>
+          <button id="echo-play" class="echo-play" type="button" aria-label="Play or pause">
+            <span id="echo-play-icon">▶</span><span id="echo-pause-icon" class="hidden">Ⅱ</span>
+          </button>
+          <button id="echo-next-chapter" type="button" aria-label="Next chapter">▶|</button>
+          <button id="echo-skip-forward" type="button" aria-label="Skip forward 30 seconds"><span>+30</span></button>
+        </div>
+        <div class="echo-narration-line">
+          <span id="echo-narrator">NARRATOR UNKNOWN</span>
+          <i></i>
+          <select id="echo-speed" aria-label="Playback speed">
+            <option value="0.75">0.75×</option>
+            <option value="1">1.0×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="1.75">1.75×</option>
+            <option value="2">2.0×</option>
+          </select>
+        </div>
+      </section>
+      <aside class="echo-panel echo-chapters hidden" id="echo-chapters">
+        <header><span>CHAPTERS</span><button id="echo-chapters-close" type="button">×</button></header>
+        <div id="echo-chapter-list"></div>
+      </aside>
+      <aside class="echo-panel echo-markers hidden" id="echo-markers">
+        <header><span>BOOKMARKS</span><button id="echo-markers-close" type="button">×</button></header>
+        <button class="echo-marker-add" id="echo-marker-add" type="button">+ ADD BOOKMARK</button>
+        <div id="echo-marker-list"></div>
+      </aside>
+      <aside class="echo-panel echo-sleep hidden" id="echo-sleep">
+        <header><span>SLEEP TIMER</span><button id="echo-sleep-close" type="button">×</button></header>
+        <div class="echo-sleep-options">
+          <button type="button" data-echo-sleep="15">15 MIN</button>
+          <button type="button" data-echo-sleep="30">30 MIN</button>
+          <button type="button" data-echo-sleep="45">45 MIN</button>
+          <button type="button" data-echo-sleep="60">60 MIN</button>
+        </div>
+        <div class="echo-sleep-active hidden" id="echo-sleep-active">
+          <span id="echo-sleep-remaining"></span>
+          <button id="echo-sleep-cancel" type="button">CANCEL TIMER</button>
+        </div>
+      </aside>
+    </main>
+    <footer class="echo-player-footer">
+      <span>SPACE TO PAUSE</span><i></i><span>[ ] CHANGE CHAPTER</span><i></i><span>S SLEEP</span>
+    </footer>
+  </section>
+
+  <section id="reading-chamber" class="reading-chamber hidden" aria-label="EPUB reader">
+    <div class="reading-chamber-grain" aria-hidden="true"></div>
+    <header class="reading-header">
+      <button id="reading-back" class="reading-back" type="button" title="Return to the Archive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h13"/></svg><span>Library</span></button>
+      <div class="reading-title">
+        <span id="reading-book-title">OPEN VOLUME</span>
+        <h1 id="reading-chapter-title">Preparing the chamber…</h1>
+      </div>
+      <div class="reading-actions">
+        <div class="reading-history" role="group" aria-label="Reading history">
+          <button id="reading-history-back" type="button" disabled aria-label="Previous reading location" title="Previous reading location (Alt+Left)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button>
+          <button id="reading-history-forward" type="button" disabled aria-label="Next reading location" title="Next reading location (Alt+Right)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6"/></svg></button>
+        </div>
+        <button id="reading-search-toggle" type="button" title="Search this book (Ctrl+F)" aria-label="Search this book"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span>Search</span></button>
+        <button id="reading-bookmarks-toggle" type="button" title="Bookmarks (Ctrl+B)" aria-label="Bookmarks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg><span>Markers</span></button>
+        <button id="reading-toc-toggle" type="button" title="Table of contents (Ctrl+T)" aria-label="Table of contents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Contents</span></button>
+        <button id="reading-settings-toggle" type="button" title="Reading appearance" aria-label="Reading appearance"><b aria-hidden="true">Aa</b><span>Appearance</span></button>
+        <button id="reading-focus-toggle" type="button" title="Focus reading (Escape to exit)" aria-label="Focus reading" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span>Focus</span></button>
+      </div>
+      <div class="reading-window-controls" aria-label="Window controls">
+        <button id="reading-window-minimize" type="button" aria-label="Minimize Sanctum" title="Minimize">—</button>
+        <button id="reading-window-maximize" type="button" aria-label="Maximize or restore Sanctum" title="Maximize / Restore">□</button>
+        <button id="reading-window-close" type="button" aria-label="Close Sanctum" title="Close">×</button>
+      </div>
+    </header>
+    <main class="reading-stage">
+      <aside id="reading-toc" class="reading-panel reading-toc hidden">
+        <div class="reading-panel-heading"><span>CONTENTS</span><button id="reading-toc-close" type="button">×</button></div>
+        <nav id="reading-toc-list"></nav>
+      </aside>
+      <div id="reading-view" class="reading-view">
+        <div class="reading-loading" id="reading-loading"><i></i><span>UNSEALING VOLUME</span></div>
+      </div>
+      <aside id="reading-settings" class="reading-panel reading-settings hidden">
+        <div class="reading-panel-heading"><span>APPEARANCE</span><button id="reading-settings-close" type="button">×</button></div>
+        <label>Reading mode
+          <select id="reading-flow"><option value="paginated">Pages</option><option value="scrolled-doc">Continuous</option></select>
+        </label>
+        <label>Page width
+          <select id="reading-width"><option value="narrow">Narrow</option><option value="comfortable">Comfortable</option><option value="wide">Full width</option></select>
+        </label>
+        <label>Page spread
+          <select id="reading-spread"><option value="auto">Automatic</option><option value="none">Single page</option><option value="always">Two pages</option></select>
+        </label>
+        <label><input id="reading-show-progress" type="checkbox" checked> Show reading progress</label>
+        <label>Type face
+          <select id="reading-font">
+            <option value="Georgia, serif">Georgia</option>
+            <option value='Palatino, "Palatino Linotype", serif'>Palatino</option>
+            <option value='"EB Garamond", Garamond, serif'>Garamond</option>
+            <option value='system-ui, sans-serif'>Sans serif</option>
+          </select>
+        </label>
+        <label>Type size <output id="reading-font-size-output">100%</output>
+          <input id="reading-font-size" type="range" min="75" max="400" step="5" value="100" aria-label="Reading text size">
+        </label>
+        <label>Line height <output id="reading-line-height-output">1.6</output>
+          <input id="reading-line-height" type="range" min="1.2" max="2.2" step="0.1" value="1.6">
+        </label>
+        <div class="reading-theme-label">Page</div>
+        <div class="reading-themes">
+          <button data-reading-theme="paper" class="active" type="button">Paper</button>
+          <button data-reading-theme="sepia" type="button">Sepia</button>
+          <button data-reading-theme="night" type="button">Night</button>
+          <button data-reading-theme="slate" type="button">Slate</button>
+          <button data-reading-theme="forest" type="button">Forest</button>
+          <button data-reading-theme="ivory" type="button">Ivory</button>
+        </div>
+      </aside>
+      <aside id="reading-search" class="reading-panel reading-search hidden">
+        <div class="reading-panel-heading"><span>SEARCH THE VOLUME</span><button id="reading-search-close" type="button">×</button></div>
+        <form id="reading-search-form">
+          <input id="reading-search-input" type="search" placeholder="A name, place, or phrase…" autocomplete="off">
+          <button type="submit">Find</button>
+          <details class="reading-search-advanced"><summary>Advanced search</summary>
+          <select id="reading-search-mode" aria-label="Search mode">
+            <option value="contains">Contains</option>
+            <option value="whole">Whole words</option>
+            <option value="nearby">Nearby words</option>
+            <option value="regex">Regular expression</option>
+          </select>
+          <label class="reading-search-case"><input id="reading-search-case" type="checkbox"> Case sensitive</label>
+          </details>
+        </form>
+        <div id="reading-search-status">ENTER A WORD OR PHRASE</div>
+        <div id="reading-search-results"></div>
+      </aside>
+      <aside id="reading-bookmarks" class="reading-panel reading-bookmarks hidden">
+        <div class="reading-panel-heading"><span>MARKERS</span><button id="reading-bookmarks-close" type="button">×</button></div>
+        <button id="reading-bookmark-add" class="reading-bookmark-add" type="button"><span>+</span> Mark this passage</button>
+        <div id="reading-bookmark-list"></div>
+      </aside>
+      <button id="reading-prev" class="reading-page-turn reading-prev" type="button" aria-label="Previous page" title="Previous page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <button id="reading-next" class="reading-page-turn reading-next" type="button" aria-label="Next page" title="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </main>
+    <footer class="reading-navigation" aria-label="Chapter navigation">
+      <button id="reading-prev-chapter" class="reading-chapter-step" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h13"/></svg><span><strong>Previous chapter</strong><small id="reading-prev-chapter-title">Beginning of book</small></span></button>
+      <div class="reading-navigation-status"><div><span id="reading-chapter-count">Opening book</span><output id="design-reading-progress" aria-label="Reading progress">0% read</output></div><button id="reading-mode-toggle" type="button" title="Switch reading mode (Ctrl+M)">Continuous reading <span aria-hidden="true">↕</span></button></div>
+      <button id="reading-next-chapter" class="reading-chapter-step reading-chapter-forward" type="button" disabled><span><strong>Next chapter</strong><small id="reading-next-chapter-title">End of book</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6M16 12H3"/></svg></button>
+    </footer>
+  </section>
+
+  <div id="reading-image-modal" class="reading-image-modal hidden" role="dialog" aria-modal="true" aria-label="Image viewer">
+    <button id="reading-image-close" type="button">×</button>
+    <img id="reading-image-full" alt="">
+  </div>
+
+  <section id="manhwa-realm" class="archive-realm manhwa-realm hidden" aria-labelledby="manhwa-title">
+    <div class="archive-atmosphere" aria-hidden="true"></div>
+    <header class="archive-header">
+      <button class="archive-brand" id="manhwa-home" type="button" aria-label="Return to Sanctum home">
+        <img class="archive-brand-sigil" src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+        <span>SANCTUM</span>
+      </button>
+      <div class="archive-heading">
+        <span>THE ILLUSTRATED WORLD / PRIVATE COLLECTION</span>
+        <h1 id="manhwa-title">The Panels</h1>
+      </div>
+      <div class="archive-actions">
+        <button class="archive-search-trigger" id="manhwa-search-trigger" type="button">
+          <span>Search</span><kbd>Ctrl+K</kbd>
+        </button>
+        <button class="archive-find" id="manhwa-check-all" type="button"><span>↻</span> Check all</button>
+        <button class="archive-add" id="manhwa-acquire" type="button"><span>+</span> Add title</button>
+      </div>
+    </header>
+    <div class="realm-search-panel manhwa-local-search hidden" id="manhwa-local-search" role="search">
+      <img src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true">
+      <label for="manhwa-local-search-input">
+        <span>SEARCH THE PANELS</span>
+        <input id="manhwa-local-search-input" type="search" placeholder="Title, creator, source, or tag…" autocomplete="off" spellcheck="false">
+      </label>
+      <output id="manhwa-local-search-count">ALL TITLES</output>
+      <button id="manhwa-local-search-clear" type="button" aria-label="Clear and close search">×</button>
+    </div>
+
+    <main class="archive-chamber">
+      <div class="archive-chamber-heading">
+        <span><b id="manhwa-count">00</b> TITLES IN THE COLLECTION</span>
+      </div>
+      <div class="manhwa-wall" id="manhwa-wall"></div>
+      <div class="archive-empty hidden" id="manhwa-empty">
+        <span>NO. 000</span>
+        <h2>Nothing here yet.</h2>
+        <p>Bring the first title into your collection.</p>
+      </div>
+    </main>
+
+    <footer class="archive-footer">
+      <span>EVERY PANEL, PRESERVED</span><i></i><span id="manhwa-progress-count">00 IN PROGRESS</span>
+    </footer>
+
+    <aside class="novel-job-dock manhwa-download-dock hidden" id="manhwa-download-dock" aria-live="polite">
+      <header>
+        <span>CHAPTER ACQUISITIONS</span>
+        <b id="manhwa-download-count">00</b>
+      </header>
+      <div id="manhwa-download-list"></div>
+    </aside>
+
+    <!-- Search / acquire modal -->
+    <div class="archive-import-backdrop hidden" id="manhwa-search-modal">
+      <section class="novel-search-dialog" role="dialog" aria-modal="true" aria-labelledby="manhwa-search-title">
+        <button class="archive-import-close" id="manhwa-search-close" type="button" aria-label="Close">×</button>
+        <span class="archive-import-index">PANELS ACQUISITION / REMOTE INDEX</span>
+        <div class="novel-search-heading">
+          <div>
+            <h2 id="manhwa-search-title">Find a world<br>not yet shelved.</h2>
+            <p>Search direct archives and any independent source extensions you choose to install.</p>
+          </div>
+          <button class="source-hub-launch" id="source-hub-open" type="button">
+            <span id="source-hub-state">4 DIRECT SOURCES</span>
+            <strong>Source extensions →</strong>
+          </button>
+        </div>
+        <form class="novel-query-form" id="manhwa-query-form">
+          <label for="manhwa-query">TITLE</label>
+          <div>
+            <input id="manhwa-query" type="search" maxlength="80" placeholder="Solo Leveling" autocomplete="off">
+            <button type="submit">Search titles <span>→</span></button>
+          </div>
+        </form>
+        <div class="manhwa-mode-toggle" id="manhwa-mode-toggle" role="group" aria-label="Source mode">
+          <button type="button" class="active" data-mode="manhwa">Manhwa / Manhua</button>
+          <button type="button" data-mode="manga">Manga</button>
+        </div>
+        <div class="novel-search-error hidden" id="manhwa-search-error"></div>
+        <p id="manhwa-search-status" role="status" aria-live="polite"></p>
+        <div class="novel-results" id="manhwa-results">
+          <div class="novel-results-empty"><span>THE DISTANT CATALOGUE</span><p>A title is enough to begin.</p></div>
+        </div>
+        <aside class="novel-acquire-panel hidden" id="manhwa-acquire-panel">
+          <button id="manhwa-acquire-back" type="button">← Results</button>
+          <span>SELECTED TITLE</span>
+          <h3 id="manhwa-acquire-title"></h3>
+          <p class="manhwa-acquire-meta" id="manhwa-acquire-meta"></p>
+          <div class="manhwa-chapter-picker" id="manhwa-chapter-picker"></div>
+          <button class="novel-bind" id="manhwa-bind" type="button">Add to the Panels <span>↗</span></button>
+        </aside>
+        <section class="source-hub-panel hidden" id="source-hub-panel" aria-label="Source extensions">
+          <header>
+            <div>
+              <span>INDEPENDENT ARCHIVES / LOCAL ENGINE</span>
+              <h3>Source extensions</h3>
+              <p>Install only the catalogues you trust. Each extension can execute code and access the sites it serves.</p>
+            </div>
+            <button id="source-hub-close" type="button">← Return to search</button>
+          </header>
+          <div class="source-hub-setup" id="source-hub-setup">
+            <span>ONE-TIME PREPARATION</span>
+            <h4>Bring the extension engine into Sanctum.</h4>
+            <p>Sanctum will download the official Suwayomi runtime, verify its SHA-256 checksum, bind it only to this machine, and register the community extension catalogue. The runtime is approximately 175 MB.</p>
+            <button id="source-hub-prepare" type="button">Prepare source engine <b>↗</b></button>
+            <div class="source-hub-progress hidden" id="source-hub-progress">
+              <div><i id="source-hub-progress-bar"></i></div>
+              <span id="source-hub-progress-label">Preparing…</span>
+            </div>
+            <p class="source-hub-error hidden" id="source-hub-error"></p>
+          </div>
+          <div class="source-hub-catalogue hidden" id="source-hub-catalogue">
+            <div class="source-hub-toolbar">
+              <label>
+                <span>FILTER THE CATALOGUE</span>
+                <input id="source-extension-filter" type="search" placeholder="Comix, Webtoon, Manga…" autocomplete="off">
+              </label>
+              <button id="source-extension-refresh" type="button">Refresh catalogue</button>
+            </div>
+            <div class="source-extension-summary" id="source-extension-summary"></div>
+            <div class="source-extension-list" id="source-extension-list"></div>
+          </div>
+        </section>
+      </section>
+    </div>
+
+    <!-- Title detail (chapter ledger) -->
+    <div class="manhwa-detail hidden" id="manhwa-detail">
+      <button class="archive-import-close" id="manhwa-detail-close" type="button" aria-label="Close">×</button>
+      <div class="spec">
+        <div class="spec-left">
+          <div class="spec-case" id="manhwa-detail-cover"></div>
+          <div>
+            <p class="spec-sub" id="manhwa-detail-source">Acquired from MangaDex</p>
+            <h3 class="spec-title" id="manhwa-detail-title"></h3>
+          </div>
+          <label class="spec-scanlator hidden" id="manhwa-scanlator-field">
+            <span>PREFERRED TRANSLATION</span>
+            <select id="manhwa-scanlator-select"></select>
+            <small id="manhwa-scanlator-note"></small>
+          </label>
+          <div class="spec-progress"><i id="manhwa-detail-progress-bar"></i></div>
+          <button class="spec-inspect" id="manhwa-detail-inspect" type="button">
+            <span id="manhwa-detail-inspect-label">Check for new chapters</span><span>↻</span>
+          </button>
+          <button class="spec-remove" id="manhwa-detail-remove" type="button">Remove from the Panels</button>
+        </div>
+        <div class="ledger">
+          <div class="ledger-head"><span>Catalog</span><span id="manhwa-detail-chapter-count">0 entries</span></div>
+          <div class="ledger-bulk">
+            <label class="manhwa-download-mode">
+              <span>Speed</span>
+              <select id="manhwa-download-mode" aria-label="Manhwa download speed">
+                <option value="gentle">Gentle</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="fast">Fast</option>
+              </select>
+            </label>
+            <button id="manhwa-bulk-download-all" type="button">Download all</button>
+            <label class="manhwa-range-field">Start at chapter
+              <input id="manhwa-bulk-count" type="number" min="0" max="99999" step="any" value="1" aria-label="First chapter to download">
+            </label>
+            <label class="manhwa-range-field">Through chapter
+              <input id="manhwa-bulk-end" type="number" min="0" max="99999" step="any" placeholder="Last" aria-label="Last chapter to download">
+            </label>
+            <button id="manhwa-bulk-download-range" type="button">Download range</button>
+            <p id="manhwa-range-status" class="design-note" role="status">Only missing chapters in this range will download.</p>
+            <button id="manhwa-clear-read" type="button" title="Delete completed chapter files while keeping reading progress">Clear read</button>
+            <button id="manhwa-clear-all" type="button" title="Delete all downloaded chapter files while keeping this title and its progress">Clear downloads</button>
+          </div>
+          <div class="ledger-list" id="manhwa-detail-ledger"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="manhwa-reader" class="hidden" aria-label="Manhwa reader">
+    <div class="manhwa-reader-page" id="manhwa-reader-page">
+      <div class="manhwa-reader-webtoon hidden" id="manhwa-reader-webtoon"></div>
+      <img class="manhwa-reader-paged hidden" id="manhwa-reader-paged" alt="">
+    </div>
+    <div class="manhwa-reader-chrome" id="manhwa-reader-chrome">
+      <div class="manhwa-reader-top">
+        <button class="manhwa-reader-back" id="manhwa-reader-close" type="button" aria-label="Return to chapter list">
+          <img src="../assets/sanctum-mark-256.png" alt="" aria-hidden="true"><span>←</span> Chapters
+        </button>
+        <div class="manhwa-reader-identity">
+          <span class="t1" id="manhwa-reader-series"></span>
+          <span class="t2" id="manhwa-reader-chapter"></span>
+        </div>
+        <div class="manhwa-reader-width" role="group" aria-label="Reading width">
+          <button id="manhwa-reader-width-down" type="button" aria-label="Narrower pages">−</button>
+          <span id="manhwa-reader-width-label">820</span>
+          <button id="manhwa-reader-width-up" type="button" aria-label="Wider pages">+</button>
+        </div>
+        <button class="manhwa-reader-mode" id="manhwa-reader-mode-toggle" type="button" aria-label="Change reading mode"></button>
+        <button class="manhwa-reader-help" id="manhwa-reader-help" type="button" aria-label="Reader shortcuts">?</button>
+        <div class="manhwa-reader-window-controls" role="group" aria-label="Window controls">
+          <button id="manhwa-reader-window-minimize" type="button" aria-label="Minimize window" title="Minimize">−</button>
+          <button id="manhwa-reader-window-maximize" type="button" aria-label="Maximize or restore window" title="Maximize or restore">□</button>
+          <button class="danger" id="manhwa-reader-window-close" type="button" aria-label="Close Sanctum" title="Close Sanctum">×</button>
+        </div>
+      </div>
+      <div class="manhwa-reader-bottom">
+        <button class="manhwa-reader-chapter-step" id="manhwa-reader-prev-chapter" type="button" aria-label="Previous chapter">← <span>Previous chapter</span></button>
+        <button id="manhwa-reader-prev" type="button" aria-label="Previous page">‹</button>
+        <span class="manhwa-reader-page-count" id="manhwa-reader-page-count"></span>
+        <div class="rc-progress"><i id="manhwa-reader-progress-bar"></i></div>
+        <button id="manhwa-reader-next" type="button" aria-label="Next page">›</button>
+        <button class="manhwa-reader-chapter-step" id="manhwa-reader-next-chapter" type="button" aria-label="Next chapter"><span>Next chapter</span> →</button>
+      </div>
+    </div>
+    <div class="manhwa-reader-toast hidden" id="manhwa-reader-toast" role="status" aria-live="polite">
+      <span id="manhwa-reader-toast-message"></span>
+      <button id="manhwa-reader-toast-action" type="button"></button>
+    </div>
+    <aside class="manhwa-reader-shortcuts hidden" id="manhwa-reader-shortcuts" aria-label="Reader shortcuts">
+      <div><span>Scroll</span><kbd>Space / ↑ ↓</kbd></div>
+      <div><span>Change chapter</span><kbd>[ / ]</kbd></div>
+      <div><span>Zoom</span><kbd>Ctrl + wheel / + / −</kbd></div>
+      <div><span>Reset zoom</span><kbd>Ctrl + 0</kbd></div>
+      <div><span>Switch mode</span><kbd>M</kbd></div>
+      <div><span>Maximize / restore</span><kbd>F</kbd></div>
+      <div><span>Show controls</span><kbd>H</kbd></div>
+      <div><span>Return to chapters</span><kbd>Esc</kbd></div>
+    </aside>
+  </section>
+
+  <div id="body" class="hidden">
 
     <!-- Sidebar -->
     <aside id="sidebar">
         <div id="sidebar-brand">
           <div class="sidebar-brand-mark" aria-hidden="true">
-          <img src="../assets/grimoire-logo.png" alt="" class="sidebar-brand-mark-image" />
+          <img src="../assets/sanctum-mark-256.png" alt="" class="sidebar-brand-mark-image" />
           </div>
           <div class="sidebar-brand-copy">
-          <div class="sidebar-brand-name serif">Grimoire</div>
-          <p id="app-version-label" class="app-version-label">Grimoire</p>
+          <div class="sidebar-brand-name serif">Sanctum</div>
+          <p id="app-version-label" class="app-version-label">Sanctum</p>
         </div>
       </div>
 
@@ -139,7 +981,7 @@
               New Collection
             </button>
             <div id="collection-actions" class="collection-actions hidden">
-              <button class="btn-ghost" id="manage-collection-books-btn" type="button">Manage Books</button>
+              <button class="btn-ghost" id="manage-collection-books-btn" type="button">Manage Audiobooks</button>
               <button class="btn-ghost" id="change-collection-cover-btn" type="button">Change Cover</button>
               <button class="btn-ghost" id="remove-collection-cover-btn" type="button">Remove Cover</button>
               <button class="btn-ghost" id="rename-collection-btn" type="button">Rename</button>
@@ -603,10 +1445,10 @@
     </div>
   </div>
 
-  <!-- ── Rate Book Modal ── -->
+  <!-- ── Rate Audiobook Modal ── -->
   <div id="rate-modal" class="modal-backdrop hidden">
     <div class="modal glass rate-modal-inner">
-      <h3>Rate Book</h3>
+      <h3>Rate Audiobook</h3>
       <div id="rate-modal-stars" class="rate-stars-wrap">
         <span class="si-rate empty" data-pos="1">★</span>
         <span class="si-rate empty" data-pos="2">★</span>
@@ -623,14 +1465,77 @@
     </div>
   </div>
 
-  <!-- ── Rename Book Modal ── -->
+  <!-- ── Rename Audiobook Modal ── -->
   <div id="rename-modal" class="modal-backdrop hidden">
     <div class="modal glass">
-      <h3>Rename Book</h3>
-      <input type="text" id="rename-input" placeholder="Book title…" maxlength="200" autocomplete="off">
+      <h3>Rename Audiobook</h3>
+      <input type="text" id="rename-input" placeholder="Audiobook title…" maxlength="200" autocomplete="off">
       <div class="modal-footer">
         <button class="btn-ghost" id="rename-cancel">Cancel</button>
         <button class="btn-primary" id="rename-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Edit Audiobook Author Modal ── -->
+  <div id="author-modal" class="modal-backdrop hidden">
+    <div class="modal glass">
+      <h3>Edit Author</h3>
+      <input type="text" id="author-input" placeholder="Author name…" maxlength="200" autocomplete="off">
+      <div class="modal-footer">
+        <button class="btn-ghost" id="author-cancel">Cancel</button>
+        <button class="btn-primary" id="author-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Audiobook Description Modal -->
+  <div id="description-modal" class="modal-backdrop hidden">
+    <div class="modal glass">
+      <h3>Edit Description</h3>
+      <textarea id="description-input" placeholder="Add a short description for this audiobook…" maxlength="1200"></textarea>
+      <div class="modal-footer">
+        <button class="btn-ghost" id="description-cancel">Cancel</button>
+        <button class="btn-primary" id="description-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Audiobook Setup -->
+  <div id="audiobook-import-modal" class="modal-backdrop hidden" data-design-dialog>
+    <div class="modal glass audiobook-import-modal">
+      <div class="audiobook-import-heading">
+        <div><span>NEW AUDIOBOOK</span><h3>Build the shelf entry</h3></div>
+        <button type="button" class="archive-import-close" id="audiobook-import-close" aria-label="Close audiobook import">×</button>
+      </div>
+      <p class="audiobook-import-intro">Add the details and artwork used throughout Library and Listen Now.</p>
+      <div class="audiobook-import-folder"><span>AUDIO FOLDER</span><strong id="audiobook-import-folder-name"></strong></div>
+      <div class="audiobook-import-fields">
+        <label>Title <input id="audiobook-import-title" type="text" maxlength="200" required autocomplete="off"></label>
+        <label>Author <input id="audiobook-import-author" type="text" maxlength="200" autocomplete="off" placeholder="Author name"></label>
+        <label class="audiobook-import-description">Description <textarea id="audiobook-import-description" maxlength="1200" placeholder="A short description shown beneath the title"></textarea></label>
+      </div>
+      <div class="audiobook-import-artwork" aria-label="Audiobook artwork">
+        <article data-import-artwork="cover">
+          <div class="audiobook-import-art-preview"><img id="audiobook-import-cover-preview" class="hidden" alt=""><span>2:3</span></div>
+          <strong>Book cover</strong><small>Focused book and library</small>
+          <button type="button" data-import-image="cover">Choose image</button>
+        </article>
+        <article data-import-artwork="shelf">
+          <div class="audiobook-import-art-preview audiobook-import-spine-preview"><img id="audiobook-import-shelf-preview" class="hidden" alt=""><span>SPINE</span></div>
+          <strong>Spine art</strong><small>Side books in the carousel</small>
+          <button type="button" data-import-image="shelf">Choose image</button>
+        </article>
+        <article data-import-artwork="gallery">
+          <div class="audiobook-import-art-preview audiobook-import-bg-preview"><img id="audiobook-import-gallery-preview" class="hidden" alt=""><span>16:9</span></div>
+          <strong>Background art</strong><small>Fullscreen selected backdrop</small>
+          <button type="button" data-import-image="gallery">Choose image</button>
+        </article>
+      </div>
+      <p id="audiobook-import-status" class="audiobook-import-status" role="status"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" id="audiobook-import-cancel">Cancel</button>
+        <button type="button" class="btn-primary" id="audiobook-import-save">Add audiobook</button>
       </div>
     </div>
   </div>
@@ -651,6 +1556,8 @@
   <div id="ctx-menu" class="ctx-menu hidden">
     <button class="ctx-item" id="ctx-open">▶ Open</button>
     <button class="ctx-item hidden" id="ctx-rename">✎ Rename</button>
+    <button class="ctx-item hidden" id="ctx-edit-author">✎ Edit author…</button>
+    <button class="ctx-item hidden" id="ctx-edit-description">Edit description…</button>
     <button class="ctx-item" id="ctx-rate">☆ Rate…</button>
     <button class="ctx-item hidden" id="ctx-favorite">✦ Add to Favourites</button>
     <button class="ctx-item hidden" id="ctx-set-cover">⬡ Set Cover Art…</button>
@@ -686,7 +1593,7 @@
     </button>
     <button class="ctx-item hidden" id="cat-ctx-edit">
       <span class="ctx-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>
-      <span class="ctx-label">Edit Book...</span>
+      <span class="ctx-label">Edit Audiobook...</span>
     </button>
     <button class="ctx-item ctx-item-gold hidden" id="cat-ctx-attach-epub">
       <span class="ctx-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16"/><path d="M12 5v14"/><path d="M7 19h10"/></svg></span>
@@ -769,7 +1676,7 @@
     </div>
   </div>
 
-  <!-- ── Book Detail Modal ── -->
+  <!-- ── Audiobook Detail Modal ── -->
   <div id="book-detail-modal" class="modal-backdrop hidden">
     <div class="modal glass book-detail-inner">
       <button class="modal-close-x" id="book-detail-close">
@@ -790,10 +1697,10 @@
     </div>
   </div>
 
-  <!-- ── Edit Catalog Book Modal ── -->
+  <!-- ── Edit Catalog Audiobook Modal ── -->
   <div id="edit-book-modal" class="modal-backdrop hidden">
     <div class="modal glass" style="max-width:400px;padding:28px">
-      <h3 style="margin:0 0 18px">Edit Book</h3>
+      <h3 style="margin:0 0 18px">Edit Audiobook</h3>
       <div class="form-group"><label>Title *</label><input class="input" id="edit-book-title" type="text" autocomplete="off"></div>
       <div class="form-group"><label>Author</label><input class="input" id="edit-book-author" type="text" autocomplete="off"></div>
       <div class="form-group"><label>Series</label><input class="input" id="edit-book-series" type="text" autocomplete="off"></div>
@@ -828,7 +1735,7 @@
             <path d="M5 19h14"></path>
           </svg>
         </div>
-        <h3 class="cup-step1-title">Upload Book to Marketplace</h3>
+        <h3 class="cup-step1-title">Upload Audiobook</h3>
         <p class="cup-desc cup-step1-desc">Select a folder containing the audiobook's audio files.<br>Grimoire will detect chapters automatically.</p>
         <div id="cup-folder-display" class="cup-folder-display-card">
           <div class="cup-folder-icon" aria-hidden="true">
@@ -858,7 +1765,7 @@
       </div>
       <!-- Step 2: metadata -->
       <div class="cup-step hidden" id="cup-step2">
-        <h3>Book Details</h3>
+        <h3>Audiobook Details</h3>
         <div class="cup-form">
           <label class="s3-label">Title *</label>
           <input type="text" id="cup-title" class="auth-input" placeholder="e.g. Red Rising" autocomplete="off">
@@ -877,7 +1784,7 @@
       <!-- Step 3: cover art -->
       <div class="cup-step hidden" id="cup-step3">
         <h3>Cover Art <span class="cup-optional">(optional)</span></h3>
-        <p class="cup-desc">Add a cover image for this book.</p>
+        <p class="cup-desc">Add cover art for this audiobook.</p>
         <div class="cup-cover-row">
           <button class="btn-ghost" id="cup-pick-cover">Choose Image…</button>
           <span id="cup-cover-display" class="cup-folder-display"></span>
@@ -897,7 +1804,7 @@
       <!-- Step 5: done -->
       <div class="cup-step hidden" id="cup-step5">
         <div class="split-done-icon">✓</div>
-        <p class="split-center-msg">Book added to Marketplace!</p>
+        <p class="split-center-msg">Audiobook added!</p>
         <div class="modal-footer">
           <button class="btn-primary" id="cup-done-btn">Done</button>
         </div>
@@ -941,9 +1848,8 @@
         <div class="split-sens-wrap">
           <span class="split-sens-label">Detection method</span>
           <div class="split-sens-btns">
-            <button class="method-btn active" data-method="silence">Silence Only</button>
-            <button class="method-btn" data-method="ai">Smart Scan (AI)</button>
-            <button class="method-btn" data-method="count">Known Count</button>
+            <button class="method-btn active" data-method="count">Known Count</button>
+            <button class="method-btn" data-method="silence">Silence Only</button>
           </div>
           <p class="split-sens-desc" id="split-method-desc">Fast — splits at silence gaps only</p>
         </div>
@@ -964,7 +1870,7 @@
             <input type="number" id="split-count-input" min="2" max="500" value="10" class="split-count-input">
             <span class="split-count-unit">chapters</span>
           </div>
-          <p class="split-sens-desc">Picks the N−1 longest silence gaps as chapter boundaries</p>
+          <p class="split-sens-desc">Uses embedded markers when they match, otherwise balances pause strength and chapter spacing across the recording.</p>
         </div>
 
         <div class="modal-footer">
@@ -990,6 +1896,9 @@
       <!-- preview state -->
       <div class="split-state hidden" id="split-preview-state">
         <p class="split-center-msg">Found <strong id="split-preview-count">0</strong> chapters</p>
+        <p id="split-analysis-summary" class="split-subtext"></p>
+        <svg id="split-waveform" viewBox="0 0 960 112" role="img" aria-label="Audio waveform and adjustable chapter boundaries"></svg>
+        <p class="split-subtext">Drag a chapter marker or edit its start time in seconds.</p>
         <div id="split-preview-list" class="split-preview-list"></div>
         <div class="modal-footer">
           <button class="btn-ghost" id="split-preview-back">← Back</button>
@@ -1051,29 +1960,15 @@
   </div>
 
 </div>
-  <!-- ── Approval Waiting Overlay ── -->
-  <div id="approval-overlay-legacy" class="auth-overlay hidden">
-    <div class="auth-card glass">
-      <h1 class="auth-title serif">Grimoire</h1>
-      <div class="approval-icon">⏳</div>
-      <p class="auth-subtitle">Waiting for approval</p>
-      <p class="approval-note">Your account has been created and is pending admin approval. Please check back later.</p>
-      <button id="approval-logout-btn-legacy" class="btn-ghost auth-skip">Sign Out</button>
-    </div>
-  </div>
 
-  <!-- ── Auth Overlay ── -->
+  <!-- Account gate -->
   <div id="auth-overlay" class="auth-overlay">
     <div class="auth-card glass">
-      <h1 class="auth-title serif">Grimoire</h1>
-
-      <!-- Loading state — shown while checking session -->
+      <h1 class="auth-title serif">Sanctum</h1>
       <div id="auth-loading">
         <div class="auth-spinner"></div>
         <p class="auth-subtitle">Checking session…</p>
       </div>
-
-      <!-- Login / signup form — hidden until session check completes -->
       <div id="auth-form-wrap" class="hidden">
         <p class="auth-subtitle" id="auth-form-subtitle">Sign in with your email to access your library</p>
         <div id="auth-error" class="auth-error hidden"></div>
@@ -1091,6 +1986,13 @@
     </div>
   </div>
 
+<script src="app-zoom.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/epub.min.js"></script>
+<script src="media-contract.js"></script>
+<script src="home-background.js"></script>
+<script src="hover-navigation.js"></script>
+<script src="design.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>

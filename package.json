@@ -1,17 +1,44 @@
 {
-  "name": "grimoire",
-  "version": "1.0.0",
-  "description": "A premium dark audiobook player",
+  "name": "sanctum",
+  "version": "1.0.18",
+  "description": "A private desktop audiobook library and player",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win"
+    "build": "electron-builder --win",
+    "test:background": "node scripts/test-background-store.js",
+    "test:background-ui": "node scripts/smoke-background-layout.js && node scripts/smoke-background-resolution.js && node scripts/smoke-image-theme.js",
+    "test:manhwa": "node scripts/test-manhwa-pipeline.js && node scripts/test-search-providers.js && node scripts/smoke-manhwa-pipeline.js && node scripts/smoke-manhwa-options.js",
+    "test:installer": "node scripts/test-windows-installer.js",
+    "test:novel-sources": "node scripts/test-novel-resilience.js && node scripts/test-search-providers.js",
+    "test:novel-reader": "node scripts/smoke-novel-reader.js",
+    "test:navigation": "node scripts/smoke-hover-navigation.js",
+    "test:cross-device": "node scripts/smoke-cross-device-sync.js",
+    "test:sync": "node scripts/validate-sync.js",
+    "test:zoom": "node scripts/smoke-app-zoom.js",
+    "test:media-isolation": "node scripts/smoke-media-isolation.js",
+    "test:mobile-reader": "node scripts/test-mobile-publications.js && node scripts/smoke-mobile-reader.js",
+    "test:mobile-audio": "node scripts/smoke-mobile-audio.js",
+    "test:auth": "node scripts/smoke-auth-entry.js",
+    "test:screen": "node scripts/smoke-screen-seal.js",
+    "test:theme": "node scripts/smoke-gateway-theme.js",
+    "test:archive-theme": "node scripts/smoke-ethereal-archive.js",
+    "test:echo-theme": "node scripts/smoke-ethereal-echo.js",
+    "test:audiobook-desktop": "node scripts/smoke-audiobook-desktop.js",
+    "test:s3-routing": "node scripts/smoke-s3-media-routing.js",
+    "publish:audio": "node scripts/publish-sanctum-audio.js",
+    "storage:inventory": "node scripts/migrate-supabase-media-to-s3.js",
+    "storage:migrate": "node scripts/migrate-supabase-media-to-s3.js --delete-source",
+    "storage:recover-audio": "node scripts/recover-audio-cache-to-s3.js",
+    "storage:recover-assets": "node scripts/recover-local-assets-to-s3.js",
+    "storage:repoint-verified": "node scripts/repoint-verified-assets-to-s3.js"
   },
   "author": "Baker Alakhras",
   "build": {
-    "appId": "com.grimoire.app",
-    "productName": "Grimoire",
+    "appId": "com.sanctum.archive",
+    "productName": "Sanctum",
     "forceCodeSigning": false,
+    "afterPack": "scripts/after-pack.js",
     "publish": [
       {
         "provider": "github",
@@ -32,27 +59,33 @@
       "node_modules/**/*",
       "!node_modules/.cache/**",
       "!node_modules/electron-builder/**",
-      "!node_modules/electron/**"
+      "!node_modules/electron/**",
+      "!assets/*-chroma.png",
+      "!assets/*-preview-*.png"
     ],
     "asar": false,
     "win": {
       "target": "nsis",
-      "icon": "assets/grimoire-logo.png",
+      "icon": "assets/sanctum-app-icon.ico",
       "signAndEditExecutable": false
     },
     "nsis": {
+      "guid": "1e1f5071-1442-5f83-8faa-3c0c12368769",
+      "include": "build/installer.nsh",
+      "artifactName": "Sanctum-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": false,
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "perMachine": false,
-      "shortcutName": "Grimoire"
+      "shortcutName": "Sanctum"
     }
   },
   "devDependencies": {
     "electron": "^29.1.0",
-    "electron-builder": "^26.8.1"
+    "electron-builder": "^26.8.1",
+    "playwright": "^1.54.2"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1029.0",
@@ -61,11 +94,18 @@
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@supabase/supabase-js": "^2.103.0",
     "@xenova/transformers": "^2.17.2",
+    "@xmldom/xmldom": "^0.8.13",
     "dotenv": "^17.4.2",
     "electron-updater": "^6.3.9",
+    "epubjs": "0.3.93",
     "fluent-ffmpeg": "^2.1.3",
     "jszip": "^3.10.1",
     "music-metadata": "^7.14.0",
     "sharp": "^0.34.5"
+  },
+  "overrides": {
+    "epubjs": {
+      "@xmldom/xmldom": "0.8.13"
+    }
   }
 }

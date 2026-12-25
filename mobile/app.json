@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "Sanctum",
+    "slug": "sanctum-android",
+    "version": "1.0.7",
+    "platforms": [
+      "android",
+      "web"
+    ],
+    "orientation": "portrait",
+    "icon": "./assets/sanctum-app-icon.png",
+    "scheme": "sanctum",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.sanctum.archive",
+      "versionCode": 8,
+      "permissions": [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#050506",
+        "foregroundImage": "./assets/sanctum-app-icon.png",
+        "monochromeImage": "./assets/sanctum-mark-256.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#050506",
+          "image": "./assets/sanctum-mark-256.png",
+          "imageWidth": 132
+        }
+      ],
+      "expo-sqlite",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "ffa49d95-f796-4d6e-b198-52762deaf925"
+      }
+    }
+  }
+}
